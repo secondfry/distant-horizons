@@ -39,7 +39,7 @@ import org.lwjgl.glfw.GLFW;
 #endif
 
 /** 
- * Handles DH's debug keybinds (F6, F7 and F8). 
+ * Handles DH's debug keybinds (F6, F7, F8 and F9). 
  * Since key codes change between Minecraft versions this lives in common.
  */
 public class DebugKeybindHandler
@@ -50,18 +50,21 @@ public class DebugKeybindHandler
 	private static final int KEY_F6 = Keyboard.KEY_F6;
 	private static final int KEY_F7 = Keyboard.KEY_F7;
 	private static final int KEY_F8 = Keyboard.KEY_F8;
+	private static final int KEY_F9 = Keyboard.KEY_F9;
 	#elif MC_VER <= MC_26_2_0
 	private static final int KEY_F6 = GLFW.GLFW_KEY_F6;
 	private static final int KEY_F7 = GLFW.GLFW_KEY_F7;
 	private static final int KEY_F8 = GLFW.GLFW_KEY_F8;
+	private static final int KEY_F9 = GLFW.GLFW_KEY_F9;
 	#else
 	// 26.3 uses SDL key codes instead of GLFW
 	private static final int KEY_F6 = InputConstants.KEY_F6;
 	private static final int KEY_F7 = InputConstants.KEY_F7;
 	private static final int KEY_F8 = InputConstants.KEY_F8;
+	private static final int KEY_F9 = InputConstants.KEY_F9;
 	#endif
 	
-	private static final int[] DEBUG_KEYS = { KEY_F6, KEY_F7, KEY_F8 };
+	private static final int[] DEBUG_KEYS = { KEY_F6, KEY_F7, KEY_F8, KEY_F9 };
 	private static final boolean[] wasDebugKeyDown = new boolean[DEBUG_KEYS.length];
 	
 	
@@ -93,6 +96,11 @@ public class DebugKeybindHandler
 		{
 			Config.Client.Advanced.Debugging.debugRenderingColors.set(EDhApiDebugRendering.next(Config.Client.Advanced.Debugging.debugRenderingColors.get()));
 			MC_CLIENT.sendChatMessage("F8: Set debug mode to " + Config.Client.Advanced.Debugging.debugRenderingColors.get());
+		}
+		else if (keyCode == KEY_F9)
+		{
+			Config.Client.Advanced.Graphics.Experimental.occlusionCulling.set(!Config.Client.Advanced.Graphics.Experimental.occlusionCulling.get());
+			MC_CLIENT.sendChatMessage("F9: Set occlusion culling to " + Config.Client.Advanced.Graphics.Experimental.occlusionCulling.get());
 		}
 	}
 	

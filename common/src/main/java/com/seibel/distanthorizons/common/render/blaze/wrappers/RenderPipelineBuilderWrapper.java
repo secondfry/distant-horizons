@@ -92,6 +92,16 @@ public class RenderPipelineBuilderWrapper
 		return this;
 	}
 	
+	#if MC_VER >= MC_26_3_0
+	/** RGBA8 if none are given */
+	private final ArrayList<GpuFormat> colorTargetFormats = new ArrayList<>();
+	public RenderPipelineBuilderWrapper withColorTargetFormat(GpuFormat format)
+	{
+		this.colorTargetFormats.add(format);
+		return this;
+	}
+	#endif
+	
 	private BlendFunction blendFunction = null;
 	public RenderPipelineBuilderWrapper withBlend(BlendFunction blendFunction)
 	{
@@ -110,6 +120,15 @@ public class RenderPipelineBuilderWrapper
 		this.depthTest = depthTest;
 		return this;
 	}
+	
+	#if MC_VER >= MC_26_3_0
+	private boolean hasDepthTarget = true;
+	public RenderPipelineBuilderWrapper withoutDepthTarget()
+	{
+		this.hasDepthTarget = false;
+		return this;
+	}
+	#endif
 	
 	public RenderPipelineBuilderWrapper withFaceCulling(boolean culling)
 	{
@@ -186,6 +205,14 @@ public class RenderPipelineBuilderWrapper
 		this.vertexMode = vertexMode;
 		return this;
 	}
+	
+	#if MC_VER >= MC_26_3_0
+	public RenderPipelineBuilderWrapper withShaderDefine(String name, int value)
+	{
+		this.blazePipelineBuilder.withShaderDefine(name, value);
+		return this;
+	}
+	#endif
 	
 	public RenderPipelineBuilderWrapper withVertexShader(String scriptResourcePath) { return this.withShader(EDhShaderType.VERTEX, scriptResourcePath); }
 	public RenderPipelineBuilderWrapper withFragmentShader(String scriptResourcePath) { return this.withShader(EDhShaderType.FRAGMENT, scriptResourcePath); }
@@ -287,7 +314,11 @@ public class RenderPipelineBuilderWrapper
 				default:
 					throw new UnsupportedOperationException("No depth test defined for type ["+this.depthTest+"].");
 			}
+			#if MC_VER <= MC_26_2_0
 			this.blazePipelineBuilder.withDepthStencilState(new DepthStencilState(compareOp, this.writeDepth));
+			#else
+			this.blazePipelineBuilder.withDepthStencilState(this.hasDepthTarget ? Optional.of(new DepthStencilState(compareOp, this.writeDepth)) : Optional.empty());
+			#endif
 			
 			#if MC_VER <= MC_26_1_2
 			this.blazePipelineBuilder.withColorTargetState(
@@ -296,7 +327,7 @@ public class RenderPipelineBuilderWrapper
 					this.writeColor ? ColorTargetState.WRITE_ALL : ColorTargetState.WRITE_NONE
 				)
 			);
-			#elif MC_VER <= MC_26_3_0
+			#elif MC_VER <= MC_26_2_0
 			this.blazePipelineBuilder.withColorTargetState(
 				new ColorTargetState(
 					Optional.ofNullable(this.blendFunction),
@@ -304,6 +335,21 @@ public class RenderPipelineBuilderWrapper
 					this.writeColor ? ColorTargetState.WRITE_ALL : ColorTargetState.WRITE_NONE
 				)
 			);
+			#elif MC_VER <= MC_26_3_0
+			if (this.colorTargetFormats.isEmpty())
+			{
+				this.colorTargetFormats.add(GpuFormat.RGBA8_UNORM);
+			}
+			for (int i = 0; i < this.colorTargetFormats.size(); i++)
+			{
+				this.blazePipelineBuilder.withColorTargetState(i,
+					new ColorTargetState(
+						Optional.ofNullable(this.blendFunction),
+						this.colorTargetFormats.get(i),
+						this.writeColor ? ColorTargetState.WRITE_ALL : ColorTargetState.WRITE_NONE
+					)
+				);
+			}
 			#else
 			this.blazePipelineBuilder.withColorTargetState(
 				new ColorTargetState(
@@ -352,12 +398,19 @@ public class RenderPipelineBuilderWrapper
 				case LINES:
 					primitiveTopology = PrimitiveTopology.DEBUG_LINES;
 					break;
+				case POINTS:
+					primitiveTopology = PrimitiveTopology.POINTS;
+					break;
 				
 				default:
 					throw new UnsupportedOperationException("No PrimitiveTopology defined for type ["+this.vertexMode+"].");
 			}
 			
-			this.blazePipelineBuilder.withVertexBinding(0, vertexFormat);
+			// shaders without vertex inputs don't need a format
+			if (this.vertexFormat != null)
+			{
+				this.blazePipelineBuilder.withVertexBinding(0, vertexFormat);
+			}
 			this.blazePipelineBuilder.withPrimitiveTopology(primitiveTopology);
 			
 			#endif
@@ -446,7 +499,8 @@ public class RenderPipelineBuilderWrapper
 	{
 		TRIANGLES,
 		TRIANGLE_FAN,
-		LINES;
+		LINES,
+		POINTS;
 	}
 	
 	public enum EDhDepthTest

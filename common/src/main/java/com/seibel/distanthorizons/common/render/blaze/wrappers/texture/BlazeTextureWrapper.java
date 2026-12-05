@@ -128,6 +128,32 @@ public class BlazeTextureWrapper implements IDhBlazeTexture, IDhApiBlazeTextureW
 			1,
 			true);
 	}
+	#if MC_VER >= MC_26_3_0
+	public static BlazeTextureWrapper createSignedInt4(String name)
+	{
+		return new BlazeTextureWrapper(name,
+			GpuFormat.RGBA32_SINT,
+			FilterMode.NEAREST,
+			1, 1,
+			false);
+	}
+	public static BlazeTextureWrapper createFloat(String name)
+	{
+		return new BlazeTextureWrapper(name,
+			GpuFormat.R32_FLOAT,
+			FilterMode.NEAREST,
+			1, 1,
+			false);
+	}
+	public static BlazeTextureWrapper createUnsignedInt(String name)
+	{
+		return new BlazeTextureWrapper(name,
+			GpuFormat.R32_UINT,
+			FilterMode.NEAREST,
+			1, 1,
+			false);
+	}
+	#endif
 	
 	private BlazeTextureWrapper(
 		String name, 

@@ -21,6 +21,7 @@ import com.mojang.blaze3d.systems.RenderSystem;
 #endif
 
 import com.seibel.distanthorizons.api.interfaces.render.renderDef.objects.IDhApiVertexBufferWrapper;
+import com.seibel.distanthorizons.common.render.blaze.BlazeOcclusionCuller;
 import com.seibel.distanthorizons.core.dataObjects.render.bufferBuilding.IndexBufferBuilder;
 import com.seibel.distanthorizons.core.dataObjects.render.bufferBuilding.LodBufferContainer;
 import com.seibel.distanthorizons.core.dataObjects.render.bufferBuilding.LodQuadBuilder;
@@ -57,6 +58,9 @@ public class BlazeVertexBufferWrapper implements IDhApiVertexBufferWrapper
 	
 	public int indexCount = -1;
 	public boolean uploaded = false;
+	
+	/** -1 if this buffer isn't culled */
+	public int occlusionSlot = -1;
 	
 	
 	private GpuBuffer indexGpuBuffer = null;
@@ -205,6 +209,14 @@ public class BlazeVertexBufferWrapper implements IDhApiVertexBufferWrapper
 	@Override
 	public void close()
 	{
+		#if MC_VER >= MC_26_3_0
+		if (this.occlusionSlot != -1)
+		{
+			BlazeOcclusionCuller.INSTANCE.releaseSlot(this.occlusionSlot);
+			this.occlusionSlot = -1;
+		}
+		#endif
+		
 		if (this.vertexGpuBuffer != null)
 		{
 			BUFFER_COUNT_REF.decrementAndGet();
