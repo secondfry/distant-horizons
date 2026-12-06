@@ -20,7 +20,6 @@ import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.blaze3d.systems.RenderSystem;
 #endif
 
-import com.seibel.distanthorizons.api.interfaces.render.renderDef.objects.IDhApiVertexBufferWrapper;
 import com.seibel.distanthorizons.common.render.blaze.BlazeOcclusionCuller;
 import com.seibel.distanthorizons.core.dataObjects.render.bufferBuilding.IndexBufferBuilder;
 import com.seibel.distanthorizons.core.dataObjects.render.bufferBuilding.LodBufferContainer;
@@ -29,13 +28,14 @@ import com.seibel.distanthorizons.core.dependencyInjection.SingletonInjector;
 import com.seibel.distanthorizons.core.logging.DhLogger;
 import com.seibel.distanthorizons.core.logging.DhLoggerBuilder;
 import com.seibel.distanthorizons.core.render.RenderThreadTaskHandler;
+import com.seibel.distanthorizons.core.render.renderer.IOcclusionCulledBuffer;
 import com.seibel.distanthorizons.core.util.objects.pooling.PhantomArrayList.PhantomArrayListCheckout;
 import com.seibel.distanthorizons.core.wrapperInterfaces.minecraft.IMinecraftRenderWrapper;
 
 import java.nio.ByteBuffer;
 import java.util.concurrent.atomic.AtomicInteger;
 
-public class BlazeVertexBufferWrapper implements IDhApiVertexBufferWrapper
+public class BlazeVertexBufferWrapper implements IOcclusionCulledBuffer
 {
 	private static final DhLogger LOGGER = new DhLoggerBuilder().build();
 	
@@ -61,6 +61,12 @@ public class BlazeVertexBufferWrapper implements IDhApiVertexBufferWrapper
 	
 	/** -1 if this buffer isn't culled */
 	public int occlusionSlot = -1;
+	@Override
+	public int getOcclusionSlot() { return this.occlusionSlot; }
+	@Override
+	public void setOcclusionSlot(int slot) { this.occlusionSlot = slot; }
+	@Override
+	public boolean canDraw() { return this.uploaded && this.vertexCount != 0 && !this.vertexGpuBuffer.isClosed(); }
 	
 	
 	private GpuBuffer indexGpuBuffer = null;

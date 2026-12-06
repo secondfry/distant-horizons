@@ -436,6 +436,9 @@ public class BlazeDhTerrainRenderer implements IDhApiTerrainRenderer
 				profiler.popPush("occlusion culling");
 				BlazeOcclusionCuller.INSTANCE.prepareFrame(bufferContainers);
 			}
+			#else
+			// no occlusion culler for this MC version
+			Config.Client.Advanced.Graphics.Experimental.occlusionCulling.setMcVersionOverrideValue(false);
 			#endif
 			
 			
