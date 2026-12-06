@@ -1046,6 +1046,12 @@ public class LWJGL2Service implements ILWJGLService
 		GL33.glBindSampler(unit, sampler);
 	}
 	
+	@Override
+	public void glTexBuffer(int target, int internalformat, int buffer)
+	{
+		GL31.glTexBuffer(target, internalformat, buffer);
+	}
+	
 	// ===================== FRAMEBUFFER OPERATIONS =====================
 	
 	@Override
@@ -1088,6 +1094,26 @@ public class LWJGL2Service implements ILWJGLService
 	public int glGetFramebufferAttachmentParameteri(int target, int attachment, int pname)
 	{
 		return GL30.glGetFramebufferAttachmentParameteri(target, attachment, pname);
+	}
+	
+	@Override
+	public void glReadPixels(int x, int y, int width, int height, int format, int type, long pixels)
+	{
+		GL11.glReadPixels(x, y, width, height, format, type, pixels);
+	}
+	
+	@Override
+	public void glDrawBuffers(int[] buffers)
+	{
+		IntBuffer buf = (IntBuffer) MemoryUtilities.memAllocInt(buffers.length).put(buffers).flip();
+		GL20.glDrawBuffers(buf);
+		MemoryUtilities.memFree(buf);
+	}
+	
+	@Override
+	public void glReadBuffer(int buffer)
+	{
+		GL11.glReadBuffer(buffer);
 	}
 	
 	// ===================== STATE OPERATIONS =====================

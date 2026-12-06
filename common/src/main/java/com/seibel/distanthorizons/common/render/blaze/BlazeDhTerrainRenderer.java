@@ -6,6 +6,7 @@ public class BlazeDhTerrainRenderer {}
 #else
 
 #if MC_VER <= MC_26_2_0
+import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.pipeline.BlendFunction;
 import com.mojang.blaze3d.systems.CommandEncoder;
 import com.mojang.blaze3d.systems.GpuDevice;
@@ -284,7 +285,7 @@ public class BlazeDhTerrainRenderer implements IDhApiTerrainRenderer
 					
 					if (!bufferWrapper.vertexGpuBuffer.isClosed())
 					{
-						#if MC_VER >= MC_26_3_0
+						#if MC_VER >= MC_26_2_0
 						if (occlusionPhase != EOcclusionPhase.NONE
 							&& bufferWrapper.occlusionSlot != -1)
 						{
@@ -426,7 +427,7 @@ public class BlazeDhTerrainRenderer implements IDhApiTerrainRenderer
 				;
 			}
 			
-			#if MC_VER >= MC_26_3_0
+			#if MC_VER >= MC_26_2_0
 			boolean occlusionCulling = BlazeOcclusionCuller.INSTANCE.isEnabled();
 			// later passes reuse the opaque pass's test
 			boolean runOcclusionTest = occlusionCulling
@@ -449,7 +450,7 @@ public class BlazeDhTerrainRenderer implements IDhApiTerrainRenderer
 				
 				ApiEventInjector.INSTANCE.fireAllEvents(DhApiBeforeRenderPassEvent.class, renderEventParam.apiCopy);
 				
-				#if MC_VER >= MC_26_3_0
+				#if MC_VER >= MC_26_2_0
 				if (runOcclusionTest)
 				{
 					this.renderBuffers(renderEventParam, renderPass, bufferContainers, EOcclusionPhase.VISIBLE_LAST_FRAME);

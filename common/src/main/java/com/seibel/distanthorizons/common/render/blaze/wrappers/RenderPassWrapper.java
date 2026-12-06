@@ -18,9 +18,11 @@ import java.util.function.Supplier;
 
 #if MC_VER <= MC_26_2_0
 import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.systems.CommandEncoder;
 import com.mojang.blaze3d.systems.GpuDevice;
 import com.mojang.blaze3d.systems.RenderPass;
+import com.mojang.blaze3d.systems.RenderPassDescriptor;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.blaze3d.vertex.VertexFormat;
 #elif MC_VER <= MC_26_3_0
@@ -126,18 +128,28 @@ public class RenderPassWrapper implements AutoCloseable
 		#endif
 	}
 	
-	#if MC_VER >= MC_26_3_0
+	#if MC_VER >= MC_26_2_0
 	/** for passes without a depth texture */
 	public RenderPassWrapper(
 		final Supplier<String> nameGetterFunc,
 		final IDhBlazeTexture[] colorTextures)
 	{
+		#if MC_VER <= MC_26_2_0
+		RenderPassDescriptor descriptor = RenderPassDescriptor.create(nameGetterFunc);
+		for (IDhBlazeTexture colorTexture : colorTextures)
+		{
+			descriptor.withColorAttachment(colorTexture.getTextureView());
+		}
+		descriptor.withRenderArea(new RenderPass.RenderArea(0, 0, colorTextures[0].getTextureView().getWidth(0), colorTextures[0].getTextureView().getHeight(0)));
+		this.renderPass = COMMAND_ENCODER.createRenderPass(descriptor);
+		#else
 		RenderPassDescriptor.Builder descriptorBuilder = RenderPassDescriptor.builder(nameGetterFunc);
 		for (IDhBlazeTexture colorTexture : colorTextures)
 		{
 			descriptorBuilder.withColorAttachment(colorTexture.getTextureView());
 		}
 		this.renderPass = COMMAND_ENCODER.createRenderPass(descriptorBuilder.build());
+		#endif
 	}
 	#endif
 	
@@ -238,7 +250,7 @@ public class RenderPassWrapper implements AutoCloseable
 		
 	}
 	
-	#if MC_VER >= MC_26_3_0
+	#if MC_VER >= MC_26_2_0
 	/** draws using commands stored on the GPU */
 	public void drawIndexedIndirect(GpuBufferSlice commands, int commandCount) { this.renderPass.drawIndexedIndirect(commands, commandCount); }
 	#endif

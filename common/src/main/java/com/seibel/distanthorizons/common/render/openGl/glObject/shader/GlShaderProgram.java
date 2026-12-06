@@ -52,24 +52,33 @@ public class GlShaderProgram
 	//=============//
 	//region
 	
+	/** defines go after the #version line */
+	private static String addDefines(String shaderString, String defines)
+	{
+		int versionLineEnd = shaderString.indexOf('\n') + 1;
+		return shaderString.substring(0, versionLineEnd) + defines + shaderString.substring(versionLineEnd);
+	}
+	
 	public GlShaderProgram(String vertResourcePath, String fragResourcePath, String attribute) { this(vertResourcePath, fragResourcePath, new String[]{ attribute }); }
+	public GlShaderProgram(String vertResourcePath, String fragResourcePath, String[] attributes) { this(vertResourcePath, fragResourcePath, attributes, ""); }
 	/**
 	 * @param vertResourcePath the relative path the vertex shader should be found 
 	 * @param fragResourcePath the relative path the fragment shader should be found 
+	 * @param defines added after the #version line
 	 */
-	public GlShaderProgram(String vertResourcePath, String fragResourcePath, String[] attributes)
+	public GlShaderProgram(String vertResourcePath, String fragResourcePath, String[] attributes, String defines)
 	{
 		this.id = LWJGL.glCreateProgram();
 		
 		{
-			String shaderString = GlShader.loadFile(vertResourcePath, false);
+			String shaderString = addDefines(GlShader.loadFile(vertResourcePath, false), defines);
 			GlShader vertShader = new GlShader(GL20.GL_VERTEX_SHADER, shaderString);
 			LWJGL.glAttachShader(this.id, vertShader.id);
 			vertShader.free();
 		}
 		
 		{
-			String shaderString = GlShader.loadFile(fragResourcePath, false);
+			String shaderString = addDefines(GlShader.loadFile(fragResourcePath, false), defines);
 			GlShader fragShader = new GlShader(GL20.GL_FRAGMENT_SHADER, shaderString);
 			LWJGL.glAttachShader(this.id, fragShader.id);
 			fragShader.free();

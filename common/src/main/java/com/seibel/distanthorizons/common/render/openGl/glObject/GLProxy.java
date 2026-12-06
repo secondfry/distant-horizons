@@ -100,6 +100,7 @@ public class GLProxy
 	public boolean vertexAttributeBufferBindingSupported = false; // ~OpenGL 4.3
 	public boolean instancedArraysSupported = false;
 	public boolean vertexAttribDivisorSupported = false; // OpenGL 3.3 or newer
+	public boolean multiDrawIndirectSupported = false; // OpenGL 4.3
 	
 	private final EDhApiGpuUploadMethod preferredUploadMethod;
 	
@@ -206,7 +207,10 @@ public class GLProxy
 		// denotes if ARBInstancedArrays.glVertexAttribDivisorARB() is available or not
 		// can be used as a backup if MC didn't create a GL 3.3+ context
 		this.instancedArraysSupported = LWJGL.isExtensionSupported(EGLExtension.ARB_instanced_arrays);
-		
+
+		// used by occlusion culling
+		this.multiDrawIndirectSupported = LWJGL.isOpenGLVersionSupported(4,3) || LWJGL.isExtensionSupported(EGLExtension.ARB_multi_draw_indirect);
+
 		// get the best automatic upload method
 		String vendor = LWJGL.glGetString(GL11.GL_VENDOR).toUpperCase(); // example return: "NVIDIA CORPORATION"
 		if (EPlatform.get() != EPlatform.MACOS)

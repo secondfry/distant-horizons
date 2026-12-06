@@ -21,13 +21,14 @@ package com.seibel.distanthorizons.common.render.openGl.glObject.buffer;
 
 import java.nio.ByteBuffer;
 
-import com.seibel.distanthorizons.api.interfaces.render.renderDef.objects.IDhApiVertexBufferWrapper;
+import com.seibel.distanthorizons.common.render.openGl.GlOcclusionCuller;
 import com.seibel.distanthorizons.common.render.openGl.glObject.GLProxy;
 import com.seibel.distanthorizons.core.dataObjects.render.bufferBuilding.IndexBufferBuilder;
 import com.seibel.distanthorizons.core.dataObjects.render.bufferBuilding.LodBufferContainer;
 import com.seibel.distanthorizons.core.dataObjects.render.bufferBuilding.LodQuadBuilder;
 import com.seibel.distanthorizons.core.dependencyInjection.SingletonInjector;
 import com.seibel.distanthorizons.core.render.RenderThreadTaskHandler;
+import com.seibel.distanthorizons.core.render.renderer.IOcclusionCulledBuffer;
 import com.seibel.distanthorizons.core.util.objects.pooling.PhantomArrayList.PhantomArrayListCheckout;
 import com.seibel.distanthorizons.core.wrapperInterfaces.minecraft.IMinecraftRenderWrapper;
 
@@ -41,7 +42,7 @@ import org.lwjgl.opengl.GL15;
  * @author James Seibel
  * @version 11-20-2021
  */
-public class GLVertexBuffer extends GLBuffer implements IDhApiVertexBufferWrapper
+public class GLVertexBuffer extends GLBuffer implements IOcclusionCulledBuffer
 {
 	private static final IMinecraftRenderWrapper MC_RENDER = SingletonInjector.INSTANCE.get(IMinecraftRenderWrapper.class);
 	
@@ -52,7 +53,16 @@ public class GLVertexBuffer extends GLBuffer implements IDhApiVertexBufferWrappe
 	protected int vertexCount = 0;
 	@Override
 	public int getVertexCount() { return this.vertexCount; }
-	
+
+	/** -1 if this buffer isn't culled */
+	public int occlusionSlot = -1;
+	@Override
+	public int getOcclusionSlot() { return this.occlusionSlot; }
+	@Override
+	public void setOcclusionSlot(int slot) { this.occlusionSlot = slot; }
+	@Override
+	public boolean canDraw() { return this.vertexCount != 0 && this.getId() != 0 && this.getQuadIBO().getId() != 0; }
+
 	
 	private GlQuadIndexBuffer quadIBO = null;
 	private static GlQuadIndexBuffer GLOBAL_QUAD_IBO = null;
@@ -189,6 +199,16 @@ public class GLVertexBuffer extends GLBuffer implements IDhApiVertexBufferWrappe
 			this.quadIBO.destroyAsync();
 		}
 		this.vertexCount = 0;
+
+		// the culler's slots are only used on the render thread
+		RenderThreadTaskHandler.INSTANCE.queueRunningOnRenderThread("GLVertexBuffer releaseSlot", () ->
+		{
+			if (this.occlusionSlot != -1)
+			{
+				GlOcclusionCuller.INSTANCE.releaseSlot(this.occlusionSlot);
+				this.occlusionSlot = -1;
+			}
+		});
 	}
 	
 	//endregion

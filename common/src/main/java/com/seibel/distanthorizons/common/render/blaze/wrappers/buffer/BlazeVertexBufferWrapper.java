@@ -215,7 +215,7 @@ public class BlazeVertexBufferWrapper implements IOcclusionCulledBuffer
 	@Override
 	public void close()
 	{
-		#if MC_VER >= MC_26_3_0
+		#if MC_VER >= MC_26_2_0
 		if (this.occlusionSlot != -1)
 		{
 			BlazeOcclusionCuller.INSTANCE.releaseSlot(this.occlusionSlot);

@@ -92,7 +92,7 @@ public class RenderPipelineBuilderWrapper
 		return this;
 	}
 	
-	#if MC_VER >= MC_26_3_0
+	#if MC_VER >= MC_26_2_0
 	/** RGBA8 if none are given */
 	private final ArrayList<GpuFormat> colorTargetFormats = new ArrayList<>();
 	public RenderPipelineBuilderWrapper withColorTargetFormat(GpuFormat format)
@@ -121,7 +121,7 @@ public class RenderPipelineBuilderWrapper
 		return this;
 	}
 	
-	#if MC_VER >= MC_26_3_0
+	#if MC_VER >= MC_26_2_0
 	private boolean hasDepthTarget = true;
 	public RenderPipelineBuilderWrapper withoutDepthTarget()
 	{
@@ -192,7 +192,7 @@ public class RenderPipelineBuilderWrapper
 		return this;
 	}
 
-	#if MC_VER >= MC_26_3_0
+	#if MC_VER >= MC_26_2_0
 	private final ArrayList<String> texelBufferNames = new ArrayList<>();
 	private final ArrayList<GpuFormat> texelBufferFormats = new ArrayList<>();
 	public RenderPipelineBuilderWrapper withTexelBuffer(String name, GpuFormat format)
@@ -217,7 +217,7 @@ public class RenderPipelineBuilderWrapper
 		return this;
 	}
 	
-	#if MC_VER >= MC_26_3_0
+	#if MC_VER >= MC_26_2_0
 	public RenderPipelineBuilderWrapper withShaderDefine(String name, int value)
 	{
 		this.blazePipelineBuilder.withShaderDefine(name, value);
@@ -325,7 +325,7 @@ public class RenderPipelineBuilderWrapper
 				default:
 					throw new UnsupportedOperationException("No depth test defined for type ["+this.depthTest+"].");
 			}
-			#if MC_VER <= MC_26_2_0
+			#if MC_VER <= MC_26_1_2
 			this.blazePipelineBuilder.withDepthStencilState(new DepthStencilState(compareOp, this.writeDepth));
 			#else
 			this.blazePipelineBuilder.withDepthStencilState(this.hasDepthTarget ? Optional.of(new DepthStencilState(compareOp, this.writeDepth)) : Optional.empty());
@@ -335,14 +335,6 @@ public class RenderPipelineBuilderWrapper
 			this.blazePipelineBuilder.withColorTargetState(
 				new ColorTargetState(
 					Optional.ofNullable(this.blendFunction), 
-					this.writeColor ? ColorTargetState.WRITE_ALL : ColorTargetState.WRITE_NONE
-				)
-			);
-			#elif MC_VER <= MC_26_2_0
-			this.blazePipelineBuilder.withColorTargetState(
-				new ColorTargetState(
-					Optional.ofNullable(this.blendFunction),
-					GpuFormat.RGBA8_UNORM,
 					this.writeColor ? ColorTargetState.WRITE_ALL : ColorTargetState.WRITE_NONE
 				)
 			);
@@ -450,7 +442,7 @@ public class RenderPipelineBuilderWrapper
 				bindGroupBuilder.withUniform(name, UniformType.UNIFORM_BUFFER);
 			}
 
-			#if MC_VER >= MC_26_3_0
+			#if MC_VER >= MC_26_2_0
 			for (int i = 0; i < this.texelBufferNames.size(); i++)
 			{
 				bindGroupBuilder.withUniform(this.texelBufferNames.get(i), UniformType.TEXEL_BUFFER, this.texelBufferFormats.get(i));

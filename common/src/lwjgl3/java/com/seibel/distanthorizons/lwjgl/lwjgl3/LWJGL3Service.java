@@ -844,6 +844,12 @@ public class LWJGL3Service implements ILWJGLService
 		GL44C.glBindSampler(unit, sampler);
 	}
 	
+	@Override
+	public void glTexBuffer(int target, int internalformat, int buffer)
+	{
+		GL31C.glTexBuffer(target, internalformat, buffer);
+	}
+	
 	// ===================== FRAMEBUFFER OPERATIONS =====================
 
     @Override
@@ -881,6 +887,24 @@ public class LWJGL3Service implements ILWJGLService
 	public int glGetFramebufferAttachmentParameteri(int target, int attachment, int pname)
 	{
 		return GL30C.glGetFramebufferAttachmentParameteri(target, attachment, pname);
+	}
+	
+	@Override
+	public void glReadPixels(int x, int y, int width, int height, int format, int type, long pixels)
+	{
+		GL11C.glReadPixels(x, y, width, height, format, type, pixels);
+	}
+	
+	@Override
+	public void glDrawBuffers(int[] buffers)
+	{
+		GL20C.glDrawBuffers(buffers);
+	}
+	
+	@Override
+	public void glReadBuffer(int buffer)
+	{
+		GL11C.glReadBuffer(buffer);
 	}
 	
 	// ===================== STATE OPERATIONS =====================

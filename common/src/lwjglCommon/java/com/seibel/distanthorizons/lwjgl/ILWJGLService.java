@@ -204,6 +204,7 @@ public interface ILWJGLService
 	void glGenerateMipmap(int target);
 	boolean glIsTexture(int texture);
 	void glBindSampler(int unit, int sampler);
+	void glTexBuffer(int target, int internalformat, int buffer);
 	
 	//endregion
 	
@@ -219,6 +220,9 @@ public interface ILWJGLService
 	void glFramebufferTexture2D(int target, int attachment, int textarget, int texture, int level);
 	void glFramebufferTexture(int target, int attachment, int texture, int level);
 	int glGetFramebufferAttachmentParameteri(int target, int attachment, int pname);
+	void glReadPixels(int x, int y, int width, int height, int format, int type, long pixels);
+	void glDrawBuffers(int[] buffers);
+	void glReadBuffer(int buffer);
 	
 	//endregion
 	

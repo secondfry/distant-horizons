@@ -1,5 +1,6 @@
 package com.seibel.distanthorizons.common.render.openGl.terrain;
 
+import com.seibel.distanthorizons.api.enums.config.EDhApiDepthDirection;
 import com.seibel.distanthorizons.api.enums.rendering.EDhApiTerrainRenderPass;
 import com.seibel.distanthorizons.api.enums.rendering.EDhApiTerrainVertexFormat;
 import com.seibel.distanthorizons.api.interfaces.override.rendering.IDhApiShaderProgram;
@@ -11,6 +12,7 @@ import com.seibel.distanthorizons.api.objects.math.DhApiVec3f;
 import com.seibel.distanthorizons.api.objects.math.DhApiVec3i;
 import com.seibel.distanthorizons.api.objects.util.IDhApiReadOnlyList;
 import com.seibel.distanthorizons.common.render.openGl.GlDhMetaRenderer;
+import com.seibel.distanthorizons.common.render.openGl.GlOcclusionCuller;
 import com.seibel.distanthorizons.common.render.openGl.glObject.GLProxy;
 import com.seibel.distanthorizons.common.render.openGl.glObject.buffer.GLVertexBuffer;
 import com.seibel.distanthorizons.common.render.openGl.glObject.shader.GlShaderProgram;
@@ -27,6 +29,7 @@ import com.seibel.distanthorizons.core.dependencyInjection.SingletonInjector;
 import com.seibel.distanthorizons.core.logging.DhLogger;
 import com.seibel.distanthorizons.core.logging.DhLoggerBuilder;
 import com.seibel.distanthorizons.core.render.RenderParam;
+import com.seibel.distanthorizons.core.render.renderer.AbstractOcclusionCuller;
 import com.seibel.distanthorizons.core.util.RenderUtil;
 import com.seibel.distanthorizons.core.util.math.DhMat4f;
 import com.seibel.distanthorizons.core.util.math.DhVec3d;
@@ -36,6 +39,7 @@ import com.seibel.distanthorizons.core.wrapperInterfaces.modAccessor.IIrisAccess
 import com.seibel.distanthorizons.coreapi.DependencyInjection.ApiEventInjector;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL14;
+import org.lwjgl.opengl.GL40;
 
 import static com.seibel.distanthorizons.lwjgl.LWJGLServiceProvider.LWJGL;
 
@@ -239,6 +243,33 @@ public class GlDhTerrainShaderProgram extends GlShaderProgram implements IDhApiS
 	@Override
 	public void bindVertexBuffer(int vbo) { this.getVao().bindBufferToAllBindingPoints(vbo); }
 	
+	/** 0 when curvature is off */
+	private static float getEarthRadius()
+	{
+		float curveRatio = Config.Client.Advanced.Graphics.Experimental.earthCurveRatio.get();
+		if (curveRatio < -1.0f || curveRatio > 1.0f)
+		{
+			curveRatio = /*6371KM*/ 6371000.0f / curveRatio;
+		}
+		else
+		{
+			// disable curvature if the config value is between -1 and 1
+			curveRatio = 0.0f;
+		}
+		return curveRatio;
+	}
+	
+	private static float getClipDistance()
+	{
+		float dhNearClipDistance = RenderUtil.getNearClipPlaneInBlocks();
+		if (!Config.Client.Advanced.Debugging.lodOnlyMode.get())
+		{
+			// this added value prevents the near clip plane and discard circle from touching, which looks bad
+			dhNearClipDistance += 16f;
+		}
+		return dhNearClipDistance;
+	}
+	
 	@Override
 	public void fillUniformData(DhApiRenderParam renderParameters)
 	{
@@ -266,17 +297,7 @@ public class GlDhTerrainShaderProgram extends GlShaderProgram implements IDhApiS
 		
 		this.setUniform(this.uDitherDhRendering, Config.Client.Advanced.Graphics.Quality.ditherDhFade.get());
 		
-		float curveRatio = Config.Client.Advanced.Graphics.Experimental.earthCurveRatio.get();
-		if (curveRatio < -1.0f || curveRatio > 1.0f)
-		{
-			curveRatio = /*6371KM*/ 6371000.0f / curveRatio;
-		}
-		else
-		{
-			// disable curvature if the config value is between -1 and 1
-			curveRatio = 0.0f;
-		}
-		this.setUniform(this.uEarthRadius, curveRatio);
+		this.setUniform(this.uEarthRadius, getEarthRadius());
 		
 		
 		if (Config.Client.Advanced.Graphics.enableAntiAliasing.get()
@@ -312,13 +333,7 @@ public class GlDhTerrainShaderProgram extends GlShaderProgram implements IDhApiS
 		this.setUniform(this.uHasOffsetData, (this.vertexFormat == EDhApiTerrainVertexFormat.POS_META_COLOR_MATERIAL_NORMAL_TEXTURE_OFFSET));
 		
 		// Clip Uniform
-		float dhNearClipDistance = RenderUtil.getNearClipPlaneInBlocks();
-		if (!Config.Client.Advanced.Debugging.lodOnlyMode.get())
-		{
-			// this added value prevents the near clip plane and discard circle from touching, which looks bad
-			dhNearClipDistance += 16f;
-		}
-		this.setUniform(this.uClipDistance, dhNearClipDistance);
+		this.setUniform(this.uClipDistance, getClipDistance());
 	}
 	
 	@Override
@@ -339,6 +354,136 @@ public class GlDhTerrainShaderProgram extends GlShaderProgram implements IDhApiS
 	// rendering //
 	//===========//
 	//region
+	
+	private void renderBuffers(
+		RenderParam renderEventParam, EDhApiTerrainRenderPass renderPass,
+		IDhApiReadOnlyList<? extends IDhApiTerrainBufferContainer> bufferContainers,
+		EOcclusionPhase occlusionPhase)
+	{
+		boolean opaquePass = (renderPass != EDhApiTerrainRenderPass.TRANSPARENT);
+		
+		if (occlusionPhase == EOcclusionPhase.VISIBLE_LAST_FRAME)
+		{
+			LWJGL.glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, GlOcclusionCuller.INSTANCE.getVisibleLastFrameCommands());
+		}
+		else if (occlusionPhase == EOcclusionPhase.NEWLY_VISIBLE)
+		{
+			LWJGL.glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, GlOcclusionCuller.INSTANCE.getNewlyVisibleCommands());
+		}
+		else if (occlusionPhase == EOcclusionPhase.VISIBLE)
+		{
+			LWJGL.glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, GlOcclusionCuller.INSTANCE.getVisibleCommands());
+		}
+		
+		for (int lodIndex = 0; lodIndex < bufferContainers.size(); lodIndex++)
+		{
+			// the containers are sorted near to far, transparent LODs need to be drawn far to near
+			// so closer transparent LODs don't depth-cull the ones behind them
+			int containerIndex = opaquePass ? lodIndex : (bufferContainers.size() - 1 - lodIndex);
+			IDhApiTerrainBufferContainer apiBufferContainer = bufferContainers.get(containerIndex);
+			
+			// set uniforms and fire events
+			{
+				DhApiVec3i minCornerBlockPos = apiBufferContainer.getMinCornerBlockPos();
+				DhVec3d camPos = renderEventParam.exactCameraPosition;
+				MODEL_POS.set(
+					(float) (minCornerBlockPos.x - camPos.x),
+					(float) (minCornerBlockPos.y - camPos.y),
+					(float) (minCornerBlockPos.z - camPos.z));
+				BEFORE_BUFFER_RENDER_EVENT_PARAM.update(renderEventParam, MODEL_POS);
+				
+				GlDhMetaRenderer.INSTANCE.shaderProgramForThisFrame.bind();
+				GlDhMetaRenderer.INSTANCE.shaderProgramForThisFrame.setModelOffsetPos(MODEL_POS);
+				
+				ApiEventInjector.INSTANCE.fireAllEvents(DhApiBeforeBufferRenderEvent.class, BEFORE_BUFFER_RENDER_EVENT_PARAM);
+				BEFORE_BUFFER_RENDER_EVENT_PARAM.clearLevelReferences();
+			}
+			
+			IDhApiVertexBufferWrapper[] vertexBuffers;
+			if (!opaquePass)
+			{
+				vertexBuffers = apiBufferContainer.getVboTransparentWrappers();
+			}
+			else
+			{
+				vertexBuffers = (renderPass == EDhApiTerrainRenderPass.OPAQUE_WITHOUT_SSAO)
+					? apiBufferContainer.getVboWithoutSsaoWrappers() 
+					: apiBufferContainer.getVboOpaqueWrappers();
+			}
+			for (int vboIndex = 0; vboIndex < vertexBuffers.length; vboIndex++)
+			{
+				GLVertexBuffer vbo = (GLVertexBuffer) vertexBuffers[vboIndex];
+				if (vbo == null)
+				{
+					continue;
+				}
+				
+				// buffers that aren't culled were drawn in the first phase
+				if (occlusionPhase == EOcclusionPhase.NEWLY_VISIBLE
+					&& vbo.occlusionSlot == -1)
+				{
+					continue;
+				}
+				
+				
+				// for lock information please view the lock's javadocs
+				long vboReadStamp = vbo.renderStampLock.readLock();
+				long iboReadStamp = vbo.getQuadIBO().renderStampLock.readLock();
+				try
+				{
+					// don't render empty sections
+					if (vbo.getVertexCount() == 0)
+					{
+						continue;
+					}
+					
+					// don't render deleted VBOs (this will crash the driver/game)
+					if (vbo.getId() == 0
+						|| vbo.getQuadIBO().getId() == 0)
+					{
+						continue;
+					}
+					
+					// 4 vertices per face, but 6 indices (IE 2 triangles) per face, aka need to multiply by 1.5
+					int indexCount = (int) (vbo.getVertexCount() * 1.5);
+					
+					vbo.bind();
+					vbo.getQuadIBO().bind();
+					
+					GlDhMetaRenderer.INSTANCE.shaderProgramForThisFrame.bindVertexBuffer(vbo.getId());
+					if (occlusionPhase != EOcclusionPhase.NONE
+						&& vbo.occlusionSlot != -1)
+					{
+						LWJGL.glMultiDrawElementsIndirect(
+							GL11.GL_TRIANGLES,
+							vbo.getQuadIBO().getGlType(),
+							GlOcclusionCuller.INSTANCE.getCommandsOffset(vbo.occlusionSlot),
+							AbstractOcclusionCuller.GROUPS_PER_SLOT, 0);
+					}
+					else
+					{
+						LWJGL.glDrawElements(
+							GL11.GL_TRIANGLES,
+							indexCount,
+							vbo.getQuadIBO().getGlType(), 0);
+					}
+					
+					vbo.unbind();
+					vbo.getQuadIBO().unbind();
+				}
+				finally
+				{
+					vbo.renderStampLock.unlock(vboReadStamp);
+					vbo.getQuadIBO().renderStampLock.unlock(iboReadStamp);
+				}
+			}
+		}
+
+		if (occlusionPhase != EOcclusionPhase.NONE)
+		{
+			LWJGL.glBindBuffer(GL40.GL_DRAW_INDIRECT_BUFFER, 0);
+		}
+	}
 	
 	public void render(
 		RenderParam renderEventParam, EDhApiTerrainRenderPass renderPass,
@@ -400,89 +545,26 @@ public class GlDhTerrainShaderProgram extends GlShaderProgram implements IDhApiS
 		
 		if (bufferContainers != null)
 		{
-			for (int lodIndex = 0; lodIndex < bufferContainers.size(); lodIndex++)
+			boolean occlusionCulling = GlOcclusionCuller.INSTANCE.isEnabled()
+				// the test only reads reverse Z depth
+				&& (renderEventParam.renderDefinition.getDepthDirection() == EDhApiDepthDirection.REVERSE_Z);
+			// later passes reuse the opaque pass's test
+			boolean runOcclusionTest = occlusionCulling
+				&& (renderPass == EDhApiTerrainRenderPass.OPAQUE);
+			if (runOcclusionTest)
 			{
-				// the containers are sorted near to far, transparent LODs need to be drawn far to near
-				// so closer transparent LODs don't depth-cull the ones behind them
-				int containerIndex = opaquePass ? lodIndex : (bufferContainers.size() - 1 - lodIndex);
-				IDhApiTerrainBufferContainer apiBufferContainer = bufferContainers.get(containerIndex);
-				
-				// set uniforms and fire events
-				{
-					DhApiVec3i minCornerBlockPos = apiBufferContainer.getMinCornerBlockPos();
-					DhVec3d camPos = renderEventParam.exactCameraPosition;
-					MODEL_POS.set(
-						(float) (minCornerBlockPos.x - camPos.x),
-						(float) (minCornerBlockPos.y - camPos.y),
-						(float) (minCornerBlockPos.z - camPos.z));
-					BEFORE_BUFFER_RENDER_EVENT_PARAM.update(renderEventParam, MODEL_POS);
-					
-					GlDhMetaRenderer.INSTANCE.shaderProgramForThisFrame.bind();
-					GlDhMetaRenderer.INSTANCE.shaderProgramForThisFrame.setModelOffsetPos(MODEL_POS);
-					
-					ApiEventInjector.INSTANCE.fireAllEvents(DhApiBeforeBufferRenderEvent.class, BEFORE_BUFFER_RENDER_EVENT_PARAM);
-					BEFORE_BUFFER_RENDER_EVENT_PARAM.clearLevelReferences();
-				}
-				
-				IDhApiVertexBufferWrapper[] vertexBuffers;
-				if (!opaquePass)
-				{
-					vertexBuffers = apiBufferContainer.getVboTransparentWrappers();
-				}
-				else
-				{
-					vertexBuffers = (renderPass == EDhApiTerrainRenderPass.OPAQUE_WITHOUT_SSAO)
-						? apiBufferContainer.getVboWithoutSsaoWrappers() 
-						: apiBufferContainer.getVboOpaqueWrappers();
-				}
-				for (int vboIndex = 0; vboIndex < vertexBuffers.length; vboIndex++)
-				{
-					GLVertexBuffer vbo = (GLVertexBuffer) vertexBuffers[vboIndex];
-					if (vbo == null)
-					{
-						continue;
-					}
-					
-					
-					// for lock information please view the lock's javadocs
-					long vboReadStamp = vbo.renderStampLock.readLock();
-					long iboReadStamp = vbo.getQuadIBO().renderStampLock.readLock();
-					try
-					{
-						// don't render empty sections
-						if (vbo.getVertexCount() == 0)
-						{
-							continue;
-						}
-						
-						// don't render deleted VBOs (this will crash the driver/game)
-						if (vbo.getId() == 0
-							|| vbo.getQuadIBO().getId() == 0)
-						{
-							continue;
-						}
-						
-						// 4 vertices per face, but 6 indices (IE 2 triangles) per face, aka need to multiply by 1.5
-						int indexCount = (int) (vbo.getVertexCount() * 1.5);
-						
-						vbo.bind();
-						vbo.getQuadIBO().bind();
-						
-						GlDhMetaRenderer.INSTANCE.shaderProgramForThisFrame.bindVertexBuffer(vbo.getId());
-						LWJGL.glDrawElements(
-							GL11.GL_TRIANGLES,
-							indexCount,
-							vbo.getQuadIBO().getGlType(), 0);
-						
-						vbo.unbind();
-						vbo.getQuadIBO().unbind();
-					}
-					finally
-					{
-						vbo.renderStampLock.unlock(vboReadStamp);
-						vbo.getQuadIBO().renderStampLock.unlock(iboReadStamp);
-					}
-				}
+				GlOcclusionCuller.INSTANCE.prepareFrame(bufferContainers);
+				this.renderBuffers(renderEventParam, renderPass, bufferContainers, EOcclusionPhase.VISIBLE_LAST_FRAME);
+				GlOcclusionCuller.INSTANCE.runTest(renderEventParam, getEarthRadius(), getClipDistance());
+				this.renderBuffers(renderEventParam, renderPass, bufferContainers, EOcclusionPhase.NEWLY_VISIBLE);
+			}
+			else if (occlusionCulling)
+			{
+				this.renderBuffers(renderEventParam, renderPass, bufferContainers, EOcclusionPhase.VISIBLE);
+			}
+			else
+			{
+				this.renderBuffers(renderEventParam, renderPass, bufferContainers, EOcclusionPhase.NONE);
 			}
 		}
 		
@@ -507,6 +589,27 @@ public class GlDhTerrainShaderProgram extends GlShaderProgram implements IDhApiS
 			GLMC.glBlendFuncSeparate(GL11.GL_SRC_ALPHA, GL11.GL_ONE, GL11.GL_ONE, GL11.GL_ZERO);
 		}
 		#endif
+	}
+	
+	//endregion
+	
+	
+	
+	//================//
+	// helper classes //
+	//================//
+	//region
+	
+	private enum EOcclusionPhase
+	{
+		/** draws every buffer normally */
+		NONE,
+		/** draws last frame's visible groups */
+		VISIBLE_LAST_FRAME,
+		/** draws the groups that just became visible */
+		NEWLY_VISIBLE,
+		/** draws this frame's visible groups */
+		VISIBLE;
 	}
 	
 	//endregion

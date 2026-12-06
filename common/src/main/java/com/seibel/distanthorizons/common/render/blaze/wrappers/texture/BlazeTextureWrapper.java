@@ -130,7 +130,7 @@ public class BlazeTextureWrapper implements IDhBlazeTexture, IDhApiBlazeTextureW
 			1,
 			true);
 	}
-	#if MC_VER >= MC_26_3_0
+	#if MC_VER >= MC_26_2_0
 	public static BlazeTextureWrapper createFloat(String name)
 	{
 		return new BlazeTextureWrapper(name,

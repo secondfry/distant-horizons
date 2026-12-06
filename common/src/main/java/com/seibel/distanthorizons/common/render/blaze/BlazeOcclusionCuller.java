@@ -1,10 +1,20 @@
 package com.seibel.distanthorizons.common.render.blaze;
 
-#if MC_VER <= MC_26_2_0
+#if MC_VER <= MC_26_1_2
 public class BlazeOcclusionCuller {}
 
 #else
 
+#if MC_VER <= MC_26_2_0
+import com.mojang.blaze3d.GpuFormat;
+import com.mojang.blaze3d.buffers.GpuBuffer;
+import com.mojang.blaze3d.buffers.GpuBufferSlice;
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.systems.CommandEncoder;
+import com.mojang.blaze3d.systems.DeviceFeatures;
+import com.mojang.blaze3d.systems.GpuDevice;
+import com.mojang.blaze3d.systems.RenderSystem;
+#else
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
@@ -13,6 +23,7 @@ import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.device.DeviceFeatures;
 import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+#endif
 import com.seibel.distanthorizons.common.render.blaze.util.BlazePostProcessUtil;
 import com.seibel.distanthorizons.common.render.blaze.wrappers.RenderPassWrapper;
 import com.seibel.distanthorizons.common.render.blaze.wrappers.RenderPipelineBuilderWrapper;
@@ -35,9 +46,6 @@ public class BlazeOcclusionCuller extends AbstractOcclusionCuller
 	private static final CommandEncoder COMMAND_ENCODER = GPU_DEVICE.createCommandEncoder();
 
 	public static final BlazeOcclusionCuller INSTANCE = new BlazeOcclusionCuller();
-
-	/** with the group table and commands the test binds 12 textures */
-	private static final int MAX_DEPTH_LEVEL_COUNT = 10;
 	
 	
 	private boolean init = false;
