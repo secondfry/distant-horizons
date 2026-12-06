@@ -191,7 +191,18 @@ public class RenderPipelineBuilderWrapper
 		
 		return this;
 	}
-	
+
+	#if MC_VER >= MC_26_3_0
+	private final ArrayList<String> texelBufferNames = new ArrayList<>();
+	private final ArrayList<GpuFormat> texelBufferFormats = new ArrayList<>();
+	public RenderPipelineBuilderWrapper withTexelBuffer(String name, GpuFormat format)
+	{
+		this.texelBufferNames.add(name);
+		this.texelBufferFormats.add(format);
+		return this;
+	}
+	#endif
+
 	private VertexFormat vertexFormat = null;
 	public RenderPipelineBuilderWrapper withVertexFormat(VertexFormat vertexFormat)
 	{
@@ -438,7 +449,14 @@ public class RenderPipelineBuilderWrapper
 			{
 				bindGroupBuilder.withUniform(name, UniformType.UNIFORM_BUFFER);
 			}
-			
+
+			#if MC_VER >= MC_26_3_0
+			for (int i = 0; i < this.texelBufferNames.size(); i++)
+			{
+				bindGroupBuilder.withUniform(this.texelBufferNames.get(i), UniformType.TEXEL_BUFFER, this.texelBufferFormats.get(i));
+			}
+			#endif
+
 			BindGroupLayout bindGroup = bindGroupBuilder.build();
 			this.blazePipelineBuilder.withBindGroupLayout(bindGroup);
 			#endif

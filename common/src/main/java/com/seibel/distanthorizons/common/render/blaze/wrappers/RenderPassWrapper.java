@@ -186,6 +186,7 @@ public class RenderPassWrapper implements AutoCloseable
 	}
 	
 	public void setUniform(String uniformName, BlazeUniformBufferWrapper uniformBuffer) { this.renderPass.setUniform(uniformName, uniformBuffer.getGpuBuffer()); }
+	public void setUniform(String uniformName, GpuBuffer buffer) { this.renderPass.setUniform(uniformName, buffer); }
 	
 	public void setPipeline(RenderPipeline pipeline) 
 	{
