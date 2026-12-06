@@ -28,8 +28,10 @@ import com.seibel.distanthorizons.common.render.blaze.wrappers.uniform.BlazeUnif
 import com.seibel.distanthorizons.core.config.Config;
 import com.seibel.distanthorizons.core.dataObjects.render.bufferBuilding.BufferQuadGroup;
 import com.seibel.distanthorizons.core.dataObjects.render.bufferBuilding.LodBufferContainer;
+import com.seibel.distanthorizons.core.dependencyInjection.ModAccessorInjector;
 import com.seibel.distanthorizons.core.enums.EDhDirection;
 import com.seibel.distanthorizons.core.render.RenderBufferHandler;
+import com.seibel.distanthorizons.core.wrapperInterfaces.modAccessor.IIrisAccessor;
 import it.unimi.dsi.fastutil.ints.IntArrayList;
 
 import java.nio.ByteBuffer;
@@ -42,6 +44,7 @@ public class BlazeOcclusionCuller
 {
 	private static final GpuDevice GPU_DEVICE = RenderSystem.getDevice();
 	private static final CommandEncoder COMMAND_ENCODER = GPU_DEVICE.createCommandEncoder();
+	private static final IIrisAccessor IRIS_ACCESSOR = ModAccessorInjector.INSTANCE.get(IIrisAccessor.class);
 	
 	public static final BlazeOcclusionCuller INSTANCE = new BlazeOcclusionCuller();
 	
@@ -415,9 +418,12 @@ public class BlazeOcclusionCuller
 	public boolean isEnabled()
 	{
 		DeviceFeatures deviceFeatures = GPU_DEVICE.getDeviceInfo().features();
+		boolean isShadowPass = (IRIS_ACCESSOR != null && IRIS_ACCESSOR.isRenderingShadowPass());
 		return Config.Client.Advanced.Graphics.Experimental.occlusionCulling.get()
 			&& deviceFeatures.drawIndirect()
-			&& deviceFeatures.multiDrawIndirect();
+			&& deviceFeatures.multiDrawIndirect()
+			// the shadow map needs LODs the camera can't see
+			&& !isShadowPass;
 	}
 	
 	/** the groups visible last frame */
