@@ -468,7 +468,7 @@ public class GLBuffer implements AutoCloseable
 	 * {@link #MAC_UPLOAD_CHUNK_BYTES} slices keeps every memmove inside a size
 	 * the bridge handles reliably.
 	 */
-	private static boolean shouldUploadToGpuInChunks(int byteCount)
+	static boolean shouldUploadToGpuInChunks(int byteCount)
 	{
 		return EPlatform.get() == EPlatform.MACOS
 			&& byteCount > MAC_UPLOAD_CHUNK_THRESHOLD;
@@ -480,7 +480,7 @@ public class GLBuffer implements AutoCloseable
 	 * calls of at most {@code chunkBytes} each. The buffer's position/limit are
 	 * restored before returning.
 	 */
-	private static void subDataUploadInChunks(int target, int baseOffset, ByteBuffer bb, int chunkBytes)
+	static void subDataUploadInChunks(int target, int baseOffset, ByteBuffer bb, int chunkBytes)
 	{
 		final int origPos = bb.position();
 		final int origLimit = bb.limit();

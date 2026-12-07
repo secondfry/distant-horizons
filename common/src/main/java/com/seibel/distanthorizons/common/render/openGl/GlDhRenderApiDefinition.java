@@ -9,7 +9,7 @@ import com.seibel.distanthorizons.api.interfaces.render.renderDef.objects.IDhApi
 import com.seibel.distanthorizons.common.render.openGl.generic.GlGenericObjectRenderer;
 import com.seibel.distanthorizons.common.render.openGl.generic.GlGenericObjectVertexContainer;
 import com.seibel.distanthorizons.common.render.openGl.glObject.GlDummyUniformData;
-import com.seibel.distanthorizons.common.render.openGl.glObject.buffer.GLVertexBuffer;
+import com.seibel.distanthorizons.common.render.openGl.glObject.buffer.GlTerrainVertexBuffer;
 import com.seibel.distanthorizons.common.render.openGl.postProcessing.antialiasing.GlDhTaaRenderer;
 import com.seibel.distanthorizons.common.render.openGl.postProcessing.fade.GlDhFarFadeRenderer;
 import com.seibel.distanthorizons.common.render.openGl.postProcessing.fade.GlVanillaFadeRenderer;
@@ -107,7 +107,7 @@ public class GlDhRenderApiDefinition extends AbstractDhApiRenderDefinition
 	//===========//
 	//region
 	
-	@Override public IDhApiVertexBufferWrapper createVboWrapper(String name) { return new GLVertexBuffer(); }
+	@Override public IDhApiVertexBufferWrapper createVboWrapper(String name) { return new GlTerrainVertexBuffer(); }
 	@Override public IDhApiTerrainContainerUniformBufferWrapper createLodContainerUniformWrapper() { return new GlDummyUniformData(); }
 	@Override public IDhApiGenericObjectVertexBufferContainer createGenericObjectVboContainer() { return new GlGenericObjectVertexContainer(); }
 	

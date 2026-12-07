@@ -6,12 +6,14 @@ public class BlazeDhTerrainRenderer {}
 #else
 
 #if MC_VER <= MC_26_2_0
+import com.mojang.blaze3d.buffers.GpuBuffer;
 import com.mojang.blaze3d.buffers.GpuBufferSlice;
 import com.mojang.blaze3d.pipeline.BlendFunction;
 import com.mojang.blaze3d.systems.CommandEncoder;
 import com.mojang.blaze3d.systems.GpuDevice;
 import com.mojang.blaze3d.systems.RenderSystem;
 #else
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
 import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
 import com.mojang.renderpearl.api.pipeline.BlendFunction;
 import com.mojang.renderpearl.api.commands.CommandEncoder;
@@ -47,14 +49,18 @@ import com.seibel.distanthorizons.common.render.blaze.wrappers.texture.BlazeBloc
 import com.seibel.distanthorizons.common.render.blaze.wrappers.texture.BlazeTextureViewWrapper;
 import com.seibel.distanthorizons.common.render.blaze.wrappers.texture.BlazeTextureWrapper;
 import com.seibel.distanthorizons.common.render.blaze.wrappers.uniform.BlazeLodUniformBufferWrapper;
+import com.seibel.distanthorizons.common.render.blaze.wrappers.buffer.BlazeRegionVertexAllocator;
 import com.seibel.distanthorizons.common.render.blaze.wrappers.buffer.BlazeVertexBufferWrapper;
 import com.seibel.distanthorizons.common.render.blaze.wrappers.uniform.BlazeUniformBufferWrapper;
 import com.seibel.distanthorizons.common.wrappers.misc.LightMapWrapper;
 import com.seibel.distanthorizons.core.config.Config;
+import com.seibel.distanthorizons.core.dataObjects.render.bufferBuilding.LodBufferContainer;
 import com.seibel.distanthorizons.core.logging.DhLogger;
 import com.seibel.distanthorizons.core.logging.DhLoggerBuilder;
 import com.seibel.distanthorizons.core.render.DhApiRenderProxy;
 import com.seibel.distanthorizons.core.render.RenderParam;
+import com.seibel.distanthorizons.core.render.renderer.OcclusionRegion;
+import com.seibel.distanthorizons.core.render.renderer.RegionVertexBuffer;
 import com.seibel.distanthorizons.core.util.RenderUtil;
 import com.seibel.distanthorizons.core.util.math.DhVec3d;
 import com.seibel.distanthorizons.core.util.math.DhVec3f;
@@ -62,6 +68,8 @@ import com.seibel.distanthorizons.core.wrapperInterfaces.minecraft.IProfilerWrap
 import com.seibel.distanthorizons.api.interfaces.render.renderDef.AbstractDhApiRenderDefinition;
 import com.seibel.distanthorizons.api.interfaces.render.renderDef.IDhApiTerrainRenderer;
 import com.seibel.distanthorizons.coreapi.DependencyInjection.ApiEventInjector;
+
+import java.util.ArrayList;
 
 /** Renders rendering DH's LOD terrain. */
 public class BlazeDhTerrainRenderer implements IDhApiTerrainRenderer
@@ -178,6 +186,106 @@ public class BlazeDhTerrainRenderer implements IDhApiTerrainRenderer
 	//========//
 	//region
 	
+	private void fireBeforeBufferRenderEvent(RenderParam renderEventParam, IDhApiTerrainBufferContainer bufferContainer)
+	{
+		DhApiVec3i regionCornerBlockPos = ((LodBufferContainer) bufferContainer).regionCornerBlockPos;
+		DhVec3d camPos = renderEventParam.exactCameraPosition;
+		MODEL_POS.set(
+			(float) (regionCornerBlockPos.x - camPos.x),
+			(float) (regionCornerBlockPos.y - camPos.y),
+			(float) (regionCornerBlockPos.z - camPos.z));
+		BEFORE_BUFFER_RENDER_EVENT_PARAM.update(renderEventParam, MODEL_POS);
+		ApiEventInjector.INSTANCE.fireAllEvents(DhApiBeforeBufferRenderEvent.class, BEFORE_BUFFER_RENDER_EVENT_PARAM);
+		BEFORE_BUFFER_RENDER_EVENT_PARAM.clearLevelReferences();
+	}
+	
+	/** call after canDraw */
+	private static void renderWholeBuffer(RenderPassWrapper renderPassWrapper, BlazeVertexBufferWrapper bufferWrapper)
+	{
+		RegionVertexBuffer.Range<GpuBuffer> vertexRange = bufferWrapper.getVertexRange();
+		renderPassWrapper.setIndexBuffer(bufferWrapper.getIndexGpuBuffer());
+		renderPassWrapper.setVertexBuffer(vertexRange.getBuffer());
+		renderPassWrapper.drawIndexed(bufferWrapper.indexCount, vertexRange.getFirstVertex());
+	}
+	
+	#if MC_VER >= MC_26_2_0
+	private static GpuBufferSlice getCommands(EOcclusionPhase occlusionPhase, int firstCommand, int commandCount)
+	{
+		if (occlusionPhase == EOcclusionPhase.VISIBLE_LAST_FRAME)
+		{
+			return BlazeOcclusionCuller.INSTANCE.getVisibleLastFrameCommands(firstCommand, commandCount);
+		}
+		else if (occlusionPhase == EOcclusionPhase.NEWLY_VISIBLE)
+		{
+			return BlazeOcclusionCuller.INSTANCE.getNewlyVisibleCommands(firstCommand, commandCount);
+		}
+		else
+		{
+			return BlazeOcclusionCuller.INSTANCE.getVisibleCommands(firstCommand, commandCount);
+		}
+	}
+	
+	/** one draw per slot */
+	private void renderRegion(RenderPassWrapper renderPassWrapper, RenderParam renderEventParam, OcclusionRegion region, EOcclusionPhase occlusionPhase)
+	{
+		if (region.buffers.isEmpty())
+		{
+			return;
+		}
+		
+		renderPassWrapper.setUniform("vertUniqueUniformBlock", (BlazeLodUniformBufferWrapper) region.firstContainer.getUniformContainer());
+		this.fireBeforeBufferRenderEvent(renderEventParam, region.firstContainer);
+		
+		// drawn without culling once the slots can't grow
+		if (!region.canDrawFromCommands())
+		{
+			if (occlusionPhase == EOcclusionPhase.NEWLY_VISIBLE)
+			{
+				return;
+			}
+			
+			for (int i = 0; i < region.buffers.size(); i++)
+			{
+				BlazeVertexBufferWrapper bufferWrapper = (BlazeVertexBufferWrapper) region.buffers.get(i);
+				if (bufferWrapper.canDraw())
+				{
+					renderWholeBuffer(renderPassWrapper, bufferWrapper);
+				}
+			}
+			return;
+		}
+		
+		renderPassWrapper.setIndexBuffer(((BlazeVertexBufferWrapper) region.largestBuffer).getIndexGpuBuffer());
+		renderPassWrapper.setVertexBuffer((GpuBuffer) region.vertexBuffer.getBuffer());
+		for (int i = 0; i < region.slots.size(); i++)
+		{
+			int firstCommand = region.slots.getInt(i) * BlazeOcclusionCuller.GROUPS_PER_SLOT;
+			renderPassWrapper.drawIndexedIndirect(getCommands(occlusionPhase, firstCommand, BlazeOcclusionCuller.GROUPS_PER_SLOT), BlazeOcclusionCuller.GROUPS_PER_SLOT);
+		}
+	}
+
+	/** draws the container's buffers that aren't packed yet */
+	private void renderSeparateBuffers(RenderPassWrapper renderPassWrapper, RenderParam renderEventParam, EDhApiTerrainRenderPass renderPass, LodBufferContainer bufferContainer)
+	{
+		renderPassWrapper.setUniform("vertUniqueUniformBlock", (BlazeLodUniformBufferWrapper) bufferContainer.getUniformContainer());
+		this.fireBeforeBufferRenderEvent(renderEventParam, bufferContainer);
+
+		IDhApiVertexBufferWrapper[] bufferWrapperList = (renderPass == EDhApiTerrainRenderPass.OPAQUE_WITHOUT_SSAO)
+			? bufferContainer.getVboWithoutSsaoWrappers()
+			: bufferContainer.getVboOpaqueWrappers();
+		for (int i = 0; i < bufferWrapperList.length; i++)
+		{
+			BlazeVertexBufferWrapper bufferWrapper = (BlazeVertexBufferWrapper) bufferWrapperList[i];
+			if (bufferWrapper != null
+				&& bufferWrapper.canDraw()
+				&& !bufferWrapper.getVertexRange().isPacked())
+			{
+				renderWholeBuffer(renderPassWrapper, bufferWrapper);
+			}
+		}
+	}
+	#endif
+	
 	private void renderBuffers(
 		RenderParam renderEventParam,
 		EDhApiTerrainRenderPass renderPass,
@@ -207,6 +315,36 @@ public class BlazeDhTerrainRenderer implements IDhApiTerrainRenderer
 			// shared uniforms
 			renderPassWrapper.setUniform("fragUniformBlock", this.fragUniformBufferWrapper);
 			renderPassWrapper.setUniform("vertSharedUniformBlock", this.vertSharedUniformBufferWrapper);
+			
+			#if MC_VER >= MC_26_2_0
+			// culled opaque buffers are drawn a region at a time
+			if (opaquePass
+				&& occlusionPhase != EOcclusionPhase.NONE
+				// the column builder debug filter is per section
+				&& !Config.Client.Advanced.Debugging.ColumnBuilderDebugging.columnBuilderDebugEnable.get())
+			{
+				ArrayList<OcclusionRegion> regions = (renderPass == EDhApiTerrainRenderPass.OPAQUE_WITHOUT_SSAO)
+					? BlazeOcclusionCuller.INSTANCE.drawnWithoutSsaoRegions
+					: BlazeOcclusionCuller.INSTANCE.drawnOpaqueRegions;
+				for (int i = 0; i < regions.size(); i++)
+				{
+					this.renderRegion(renderPassWrapper, renderEventParam, regions.get(i), occlusionPhase);
+				}
+
+				// buffers that aren't packed yet aren't culled
+				if (occlusionPhase != EOcclusionPhase.NEWLY_VISIBLE)
+				{
+					ArrayList<LodBufferContainer> separateContainers = (renderPass == EDhApiTerrainRenderPass.OPAQUE_WITHOUT_SSAO)
+						? BlazeOcclusionCuller.INSTANCE.separateWithoutSsaoContainers
+						: BlazeOcclusionCuller.INSTANCE.separateOpaqueContainers;
+					for (int i = 0; i < separateContainers.size(); i++)
+					{
+						this.renderSeparateBuffers(renderPassWrapper, renderEventParam, renderPass, separateContainers.get(i));
+					}
+				}
+				return;
+			}
+			#endif
 			
 			
 			
@@ -254,61 +392,29 @@ public class BlazeDhTerrainRenderer implements IDhApiTerrainRenderer
 				{
 					BlazeVertexBufferWrapper bufferWrapper = (BlazeVertexBufferWrapper) bufferWrapperList[i];
 					if (bufferWrapper == null // not sure how a buffer could be null here, but this did happen at least once 
-						|| !bufferWrapper.uploaded
-						|| bufferWrapper.vertexCount == 0)
+						|| !bufferWrapper.canDraw())
 					{
 						continue;
 					}
 					
-					// buffers that aren't culled were drawn in the first phase
-					if (occlusionPhase == EOcclusionPhase.NEWLY_VISIBLE
-						&& bufferWrapper.occlusionSlot == -1)
+					this.fireBeforeBufferRenderEvent(renderEventParam, apiBufferContainer);
+					
+					#if MC_VER >= MC_26_2_0
+					// culled transparent buffers are drawn from their region
+					OcclusionRegion region = bufferWrapper.getOcclusionRegion();
+					if (occlusionPhase != EOcclusionPhase.NONE
+						&& region != null
+						&& region.canDrawFromCommands())
 					{
+						int firstCommand = region.getFirstCommand(bufferWrapper.getOcclusionRegionIndex());
+						renderPassWrapper.setIndexBuffer(((BlazeVertexBufferWrapper) region.largestBuffer).getIndexGpuBuffer());
+						renderPassWrapper.setVertexBuffer((GpuBuffer) region.vertexBuffer.getBuffer());
+						renderPassWrapper.drawIndexedIndirect(getCommands(occlusionPhase, firstCommand, BlazeOcclusionCuller.GROUPS_PER_BUFFER), BlazeOcclusionCuller.GROUPS_PER_BUFFER);
 						continue;
 					}
+					#endif
 					
-					// fire render event
-					{
-						DhApiVec3i minCornerBlockPos = apiBufferContainer.getMinCornerBlockPos();
-						DhVec3d camPos = renderEventParam.exactCameraPosition;
-						MODEL_POS.set(
-							(float) (minCornerBlockPos.x - camPos.x),
-							(float) (minCornerBlockPos.y - camPos.y),
-							(float) (minCornerBlockPos.z - camPos.z));
-						BEFORE_BUFFER_RENDER_EVENT_PARAM.update(renderEventParam, MODEL_POS);
-						ApiEventInjector.INSTANCE.fireAllEvents(DhApiBeforeBufferRenderEvent.class, BEFORE_BUFFER_RENDER_EVENT_PARAM);
-						BEFORE_BUFFER_RENDER_EVENT_PARAM.clearLevelReferences();
-					}
-					
-					renderPassWrapper.setIndexBuffer(bufferWrapper.getIndexGpuBuffer());
-					renderPassWrapper.setVertexBuffer(bufferWrapper.vertexGpuBuffer);
-					
-					if (!bufferWrapper.vertexGpuBuffer.isClosed())
-					{
-						#if MC_VER >= MC_26_2_0
-						if (occlusionPhase != EOcclusionPhase.NONE
-							&& bufferWrapper.occlusionSlot != -1)
-						{
-							GpuBufferSlice commands;
-							if (occlusionPhase == EOcclusionPhase.VISIBLE_LAST_FRAME)
-							{
-								commands = BlazeOcclusionCuller.INSTANCE.getVisibleLastFrameCommands(bufferWrapper.occlusionSlot);
-							}
-							else if (occlusionPhase == EOcclusionPhase.NEWLY_VISIBLE)
-							{
-								commands = BlazeOcclusionCuller.INSTANCE.getNewlyVisibleCommands(bufferWrapper.occlusionSlot);
-							}
-							else
-							{
-								commands = BlazeOcclusionCuller.INSTANCE.getVisibleCommands(bufferWrapper.occlusionSlot);
-							}
-							renderPassWrapper.drawIndexedIndirect(commands, BlazeOcclusionCuller.GROUPS_PER_SLOT);
-							continue;
-						}
-						#endif
-						
-						renderPassWrapper.drawIndexed(bufferWrapper.indexCount);
-					}
+					renderWholeBuffer(renderPassWrapper, bufferWrapper);
 				}
 			}
 			
@@ -427,6 +533,12 @@ public class BlazeDhTerrainRenderer implements IDhApiTerrainRenderer
 				;
 			}
 			
+			// packs regions that stopped changing
+			if (renderPass == EDhApiTerrainRenderPass.OPAQUE)
+			{
+				BlazeRegionVertexAllocator.INSTANCE.packRegions();
+			}
+
 			#if MC_VER >= MC_26_2_0
 			boolean occlusionCulling = BlazeOcclusionCuller.INSTANCE.isEnabled();
 			// later passes reuse the opaque pass's test

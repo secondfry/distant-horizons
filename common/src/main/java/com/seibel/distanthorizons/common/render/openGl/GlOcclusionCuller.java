@@ -45,7 +45,6 @@ public class GlOcclusionCuller extends AbstractOcclusionCuller
 
 	/** above the units MC's state manager tracks */
 	private static final int FIRST_TEXTURE_UNIT = 12;
-	private static final int COMMAND_TEXTURE_WIDTH = COMMAND_SLOTS_PER_ROW * SLOT_COMMAND_INTS;
 
 
 	private boolean init = false;
@@ -199,7 +198,7 @@ public class GlOcclusionCuller extends AbstractOcclusionCuller
 		{
 			this.groupTableBuffer = resizeBuffer(this.groupTableBuffer, (long) slotCapacity * TABLE_SLOT_BYTES);
 
-			long commandBufferSize = (long) this.commandRowCount * COMMAND_SLOTS_PER_ROW * SLOT_COMMAND_BYTES;
+			long commandBufferSize = (long) this.commandRowCount * COMMAND_TEXTURE_WIDTH * Integer.BYTES;
 			this.visibleCommandTexture = resizeCommandTexture(this.visibleCommandTexture, this.commandRowCount);
 			for (int i = 0; i < 2; i++)
 			{
@@ -262,7 +261,6 @@ public class GlOcclusionCuller extends AbstractOcclusionCuller
 	/** the groups the test found visible this frame */
 	public int getVisibleCommands() { return this.visibleCommandBuffers[(this.frameIndex + 1) % 2]; }
 
-	public long getCommandsOffset(int slot) { return (long) slot * SLOT_COMMAND_BYTES; }
 
 	//endregion
 
@@ -345,7 +343,7 @@ public class GlOcclusionCuller extends AbstractOcclusionCuller
 		{
 			this.visibleQuadCountReadBuffer = GLMC.glGenBuffers();
 		}
-		this.visibleQuadCountReadSize = (long) usedRowCount * COMMAND_SLOTS_PER_ROW * SLOT_COMMAND_BYTES;
+		this.visibleQuadCountReadSize = (long) usedRowCount * COMMAND_TEXTURE_WIDTH * Integer.BYTES;
 		LWJGL.glBindBuffer(GL21.GL_PIXEL_PACK_BUFFER, this.visibleQuadCountReadBuffer);
 		LWJGL.glBufferData(GL21.GL_PIXEL_PACK_BUFFER, this.visibleQuadCountReadSize, GL15.GL_STREAM_READ);
 		this.readCommands(GL30.GL_COLOR_ATTACHMENT0, this.visibleQuadCountReadBuffer, usedRowCount);
@@ -409,7 +407,7 @@ public class GlOcclusionCuller extends AbstractOcclusionCuller
 			LWJGL.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 4);
 			LWJGL.glPixelStorei(GL11.GL_PACK_ROW_LENGTH, 0);
 
-			int usedRowCount = (this.usedSlotCount + COMMAND_SLOTS_PER_ROW - 1) / COMMAND_SLOTS_PER_ROW;
+			int usedRowCount = (this.usedSlotCount * SLOT_COMMAND_INTS + COMMAND_TEXTURE_WIDTH - 1) / COMMAND_TEXTURE_WIDTH;
 			this.readCommands(GL30.GL_COLOR_ATTACHMENT0, this.visibleCommandBuffers[nextIndex], usedRowCount);
 			this.readCommands(GL30.GL_COLOR_ATTACHMENT1, this.newlyVisibleCommandBuffer, usedRowCount);
 
