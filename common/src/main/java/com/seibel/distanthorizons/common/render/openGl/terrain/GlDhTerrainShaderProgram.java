@@ -452,11 +452,12 @@ public class GlDhTerrainShaderProgram extends GlShaderProgram implements IDhApiS
 		
 		for (int i = 0; i < region.slots.size(); i++)
 		{
-			renderFromRegion(region, region.slots.getInt(i) * AbstractOcclusionCuller.GROUPS_PER_SLOT, AbstractOcclusionCuller.GROUPS_PER_SLOT);
+			int firstCommand = region.slots.getInt(i) * AbstractOcclusionCuller.GROUPS_PER_SLOT;
+			renderFromRegion(region, firstCommand, AbstractOcclusionCuller.GROUPS_PER_SLOT);
 		}
 	}
 
-	/** draws the container's buffers that aren't packed yet */
+	/** draws the container's buffers its region doesn't draw */
 	private static void renderSeparateBuffers(RenderParam renderEventParam, EDhApiTerrainRenderPass renderPass, LodBufferContainer bufferContainer)
 	{
 		setModelOffsetAndFireEvent(renderEventParam, bufferContainer);
@@ -469,7 +470,8 @@ public class GlDhTerrainShaderProgram extends GlShaderProgram implements IDhApiS
 			GlTerrainVertexBuffer vbo = (GlTerrainVertexBuffer) vertexBuffers[i];
 			if (vbo != null
 				&& vbo.canDraw()
-				&& !vbo.getVertexRange().isPacked())
+				// containers made while occlusion culling was off have no region
+				&& (!bufferContainer.isInRegion() || !vbo.getVertexRange().isPacked()))
 			{
 				renderWholeBuffer(vbo);
 			}
@@ -550,16 +552,6 @@ public class GlDhTerrainShaderProgram extends GlShaderProgram implements IDhApiS
 						continue;
 					}
 					
-					// culled transparent buffers are drawn from their region
-					OcclusionRegion region = vbo.getOcclusionRegion();
-					if (occlusionPhase != EOcclusionPhase.NONE
-						&& region != null
-						&& region.canDrawFromCommands())
-					{
-						renderFromRegion(region, region.getFirstCommand(vbo.getOcclusionRegionIndex()), AbstractOcclusionCuller.GROUPS_PER_BUFFER);
-						continue;
-					}
-					
 					renderWholeBuffer(vbo);
 				}
 			}
@@ -631,20 +623,22 @@ public class GlDhTerrainShaderProgram extends GlShaderProgram implements IDhApiS
 		
 		if (bufferContainers != null)
 		{
-			// packs regions that stopped changing
-			if (renderPass == EDhApiTerrainRenderPass.OPAQUE)
-			{
-				GlRegionVertexAllocator.INSTANCE.packRegions();
-			}
-
 			boolean occlusionCulling = GlOcclusionCuller.INSTANCE.isEnabled()
 				// the test only reads reverse Z depth
-				&& (renderEventParam.renderDefinition.getDepthDirection() == EDhApiDepthDirection.REVERSE_Z);
+				&& (renderEventParam.renderDefinition.getDepthDirection() == EDhApiDepthDirection.REVERSE_Z)
+				// transparent LODs aren't culled
+				&& (renderPass != EDhApiTerrainRenderPass.TRANSPARENT);
 			// later passes reuse the opaque pass's test
 			boolean runOcclusionTest = occlusionCulling
 				&& (renderPass == EDhApiTerrainRenderPass.OPAQUE);
+			if (!Config.Client.Advanced.Graphics.Experimental.occlusionCulling.get())
+			{
+				GlOcclusionCuller.INSTANCE.releaseSlots();
+			}
+
 			if (runOcclusionTest)
 			{
+				GlRegionVertexAllocator.INSTANCE.packRegions();
 				GlOcclusionCuller.INSTANCE.prepareFrame(bufferContainers);
 				this.renderBuffers(renderEventParam, renderPass, bufferContainers, EOcclusionPhase.VISIBLE_LAST_FRAME);
 				GlOcclusionCuller.INSTANCE.runTest(renderEventParam, getEarthRadius(), getClipDistance());

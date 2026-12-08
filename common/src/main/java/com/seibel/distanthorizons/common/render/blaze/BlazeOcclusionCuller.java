@@ -34,6 +34,7 @@ import com.seibel.distanthorizons.core.dataObjects.render.bufferBuilding.BufferQ
 import com.seibel.distanthorizons.core.enums.EDhDirection;
 import com.seibel.distanthorizons.core.render.RenderBufferHandler;
 import com.seibel.distanthorizons.core.render.renderer.AbstractOcclusionCuller;
+import com.seibel.distanthorizons.coreapi.util.MathUtil;
 
 import java.nio.ByteBuffer;
 import java.nio.ByteOrder;
@@ -168,17 +169,22 @@ public class BlazeOcclusionCuller extends AbstractOcclusionCuller
 		{
 			this.groupTableBuffer.close();
 		}
-		this.groupTableBuffer = GPU_DEVICE.createBuffer(() -> "distantHorizons:OcclusionGroupTable", GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER | GpuBuffer.USAGE_COPY_DST, (long) slotCapacity * TABLE_SLOT_BYTES);
+		int groupTableUsage = GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER
+			| GpuBuffer.USAGE_COPY_DST;
+		this.groupTableBuffer = GPU_DEVICE.createBuffer(() -> "distantHorizons:OcclusionGroupTable", groupTableUsage, (long) slotCapacity * TABLE_SLOT_BYTES);
 
 		long commandBufferSize = (long) this.commandRowCount * COMMAND_TEXTURE_WIDTH * Integer.BYTES;
 		this.visibleCommandTexture.tryCreateOrResize(COMMAND_TEXTURE_WIDTH, this.commandRowCount);
-		for (int i = 0; i < 2; i++)
+		int visibleCommandUsage = GpuBuffer.USAGE_INDIRECT_PARAMETERS
+			| GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER
+			| GpuBuffer.USAGE_COPY_DST;
+		for (int i = 0; i < this.visibleCommandBuffers.length; i++)
 		{
 			if (this.visibleCommandBuffers[i] != null)
 			{
 				this.visibleCommandBuffers[i].close();
 			}
-			this.visibleCommandBuffers[i] = GPU_DEVICE.createBuffer(() -> "distantHorizons:OcclusionVisibleCommands", GpuBuffer.USAGE_INDIRECT_PARAMETERS | GpuBuffer.USAGE_UNIFORM_TEXEL_BUFFER | GpuBuffer.USAGE_COPY_DST, commandBufferSize);
+			this.visibleCommandBuffers[i] = GPU_DEVICE.createBuffer(() -> "distantHorizons:OcclusionVisibleCommands", visibleCommandUsage, commandBufferSize);
 		}
 		
 		this.newlyVisibleCommandTexture.tryCreateOrResize(COMMAND_TEXTURE_WIDTH, this.commandRowCount);
@@ -186,7 +192,9 @@ public class BlazeOcclusionCuller extends AbstractOcclusionCuller
 		{
 			this.newlyVisibleCommandBuffer.close();
 		}
-		this.newlyVisibleCommandBuffer = GPU_DEVICE.createBuffer(() -> "distantHorizons:OcclusionNewlyVisibleCommands", GpuBuffer.USAGE_INDIRECT_PARAMETERS | GpuBuffer.USAGE_COPY_DST, commandBufferSize);
+		int newlyVisibleCommandUsage = GpuBuffer.USAGE_INDIRECT_PARAMETERS
+			| GpuBuffer.USAGE_COPY_DST;
+		this.newlyVisibleCommandBuffer = GPU_DEVICE.createBuffer(() -> "distantHorizons:OcclusionNewlyVisibleCommands", newlyVisibleCommandUsage, commandBufferSize);
 		
 		// remade at the new size when F3 next asks
 		if (this.visibleQuadCountReadBuffer != null)
@@ -197,6 +205,31 @@ public class BlazeOcclusionCuller extends AbstractOcclusionCuller
 		this.visibleQuadCountReadPending = false;
 	}
 	
+	@Override
+	protected void closeGpuSlots()
+	{
+		this.groupTableBuffer.close();
+		this.groupTableBuffer = null;
+
+		this.visibleCommandTexture.close();
+		for (int i = 0; i < this.visibleCommandBuffers.length; i++)
+		{
+			this.visibleCommandBuffers[i].close();
+			this.visibleCommandBuffers[i] = null;
+		}
+
+		this.newlyVisibleCommandTexture.close();
+		this.newlyVisibleCommandBuffer.close();
+		this.newlyVisibleCommandBuffer = null;
+
+		if (this.visibleQuadCountReadBuffer != null)
+		{
+			this.visibleQuadCountReadBuffer.close();
+			this.visibleQuadCountReadBuffer = null;
+		}
+		this.visibleQuadCountReadPending = false;
+	}
+
 	//endregion
 	
 	
@@ -291,7 +324,9 @@ public class BlazeOcclusionCuller extends AbstractOcclusionCuller
 		if (this.visibleQuadCountReadBuffer == null)
 		{
 			long commandBufferSize = (long) this.commandRowCount * COMMAND_TEXTURE_WIDTH * Integer.BYTES;
-			this.visibleQuadCountReadBuffer = GPU_DEVICE.createBuffer(() -> "distantHorizons:OcclusionVisibleQuadCountRead", GpuBuffer.USAGE_MAP_READ | GpuBuffer.USAGE_COPY_DST, commandBufferSize);
+			int usage = GpuBuffer.USAGE_MAP_READ
+				| GpuBuffer.USAGE_COPY_DST;
+			this.visibleQuadCountReadBuffer = GPU_DEVICE.createBuffer(() -> "distantHorizons:OcclusionVisibleQuadCountRead", usage, commandBufferSize);
 		}
 		
 		GpuBuffer readBuffer = this.visibleQuadCountReadBuffer;
@@ -350,7 +385,7 @@ public class BlazeOcclusionCuller extends AbstractOcclusionCuller
 			renderPassWrapper.draw(this.usedSlotCount * SLOT_COMMAND_INTS);
 		}
 		
-		int usedRowCount = (this.usedSlotCount * SLOT_COMMAND_INTS + COMMAND_TEXTURE_WIDTH - 1) / COMMAND_TEXTURE_WIDTH;
+		int usedRowCount = MathUtil.ceilDiv(this.usedSlotCount * SLOT_COMMAND_INTS, COMMAND_TEXTURE_WIDTH);
 		COMMAND_ENCODER.copyTextureToBuffer(
 			this.visibleCommandTexture.getTexture(), this.visibleCommandBuffers[nextIndex], /*offset*/ 0, () -> { },
 			/*mipLevel*/ 0, 0, 0, COMMAND_TEXTURE_WIDTH, usedRowCount);

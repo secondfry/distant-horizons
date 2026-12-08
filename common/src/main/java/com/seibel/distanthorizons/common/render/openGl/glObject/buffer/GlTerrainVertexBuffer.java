@@ -35,9 +35,6 @@ public class GlTerrainVertexBuffer extends AbstractSectionVertexBuffer<Integer>
 {
 	private static final IMinecraftRenderWrapper MC_RENDER = SingletonInjector.INSTANCE.get(IMinecraftRenderWrapper.class);
 	
-	@Override
-	public boolean canDraw() { return super.canDraw() && this.getQuadIBO().getId() != 0; }
-	
 	private GlQuadIndexBuffer quadIBO = null;
 	private static GlQuadIndexBuffer GLOBAL_QUAD_IBO = null;
 	public GlQuadIndexBuffer getQuadIBO()
@@ -51,6 +48,9 @@ public class GlTerrainVertexBuffer extends AbstractSectionVertexBuffer<Integer>
 			return this.quadIBO;
 		}
 	}
+
+	@Override
+	public boolean canDraw() { return super.canDraw() && this.getQuadIBO().getId() != 0; }
 	
 	
 	

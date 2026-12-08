@@ -33,6 +33,7 @@ import com.mojang.blaze3d.pipeline.RenderPipeline;
 #endif
 
 import com.seibel.distanthorizons.api.enums.config.EDhApiDepthDirection;
+import com.seibel.distanthorizons.api.enums.config.EDhApiDepthRange;
 import com.seibel.distanthorizons.api.enums.rendering.EDhApiTerrainRenderPass;
 import com.seibel.distanthorizons.api.interfaces.render.renderDef.objects.IDhApiTerrainBufferContainer;
 import com.seibel.distanthorizons.api.interfaces.render.renderDef.objects.IDhApiVertexBufferWrapper;
@@ -264,7 +265,7 @@ public class BlazeDhTerrainRenderer implements IDhApiTerrainRenderer
 		}
 	}
 
-	/** draws the container's buffers that aren't packed yet */
+	/** draws the container's buffers its region doesn't draw */
 	private void renderSeparateBuffers(RenderPassWrapper renderPassWrapper, RenderParam renderEventParam, EDhApiTerrainRenderPass renderPass, LodBufferContainer bufferContainer)
 	{
 		renderPassWrapper.setUniform("vertUniqueUniformBlock", (BlazeLodUniformBufferWrapper) bufferContainer.getUniformContainer());
@@ -278,7 +279,8 @@ public class BlazeDhTerrainRenderer implements IDhApiTerrainRenderer
 			BlazeVertexBufferWrapper bufferWrapper = (BlazeVertexBufferWrapper) bufferWrapperList[i];
 			if (bufferWrapper != null
 				&& bufferWrapper.canDraw()
-				&& !bufferWrapper.getVertexRange().isPacked())
+				// containers made while occlusion culling was off have no region
+				&& (!bufferContainer.isInRegion() || !bufferWrapper.getVertexRange().isPacked()))
 			{
 				renderWholeBuffer(renderPassWrapper, bufferWrapper);
 			}
@@ -398,22 +400,6 @@ public class BlazeDhTerrainRenderer implements IDhApiTerrainRenderer
 					}
 					
 					this.fireBeforeBufferRenderEvent(renderEventParam, apiBufferContainer);
-					
-					#if MC_VER >= MC_26_2_0
-					// culled transparent buffers are drawn from their region
-					OcclusionRegion region = bufferWrapper.getOcclusionRegion();
-					if (occlusionPhase != EOcclusionPhase.NONE
-						&& region != null
-						&& region.canDrawFromCommands())
-					{
-						int firstCommand = region.getFirstCommand(bufferWrapper.getOcclusionRegionIndex());
-						renderPassWrapper.setIndexBuffer(((BlazeVertexBufferWrapper) region.largestBuffer).getIndexGpuBuffer());
-						renderPassWrapper.setVertexBuffer((GpuBuffer) region.vertexBuffer.getBuffer());
-						renderPassWrapper.drawIndexedIndirect(getCommands(occlusionPhase, firstCommand, BlazeOcclusionCuller.GROUPS_PER_BUFFER), BlazeOcclusionCuller.GROUPS_PER_BUFFER);
-						continue;
-					}
-					#endif
-					
 					renderWholeBuffer(renderPassWrapper, bufferWrapper);
 				}
 			}
@@ -533,20 +519,25 @@ public class BlazeDhTerrainRenderer implements IDhApiTerrainRenderer
 				;
 			}
 			
-			// packs regions that stopped changing
-			if (renderPass == EDhApiTerrainRenderPass.OPAQUE)
-			{
-				BlazeRegionVertexAllocator.INSTANCE.packRegions();
-			}
-
 			#if MC_VER >= MC_26_2_0
-			boolean occlusionCulling = BlazeOcclusionCuller.INSTANCE.isEnabled();
+			boolean occlusionCulling = BlazeOcclusionCuller.INSTANCE.isEnabled()
+				// the test only reads reverse Z, 0 to 1 depth
+				&& (renderEventParam.renderDefinition.getDepthDirection() == EDhApiDepthDirection.REVERSE_Z)
+				&& (renderEventParam.renderDefinition.getDepthRange() == EDhApiDepthRange.ZERO_TO_POS_ONE)
+				// transparent LODs aren't culled
+				&& (renderPass != EDhApiTerrainRenderPass.TRANSPARENT);
 			// later passes reuse the opaque pass's test
 			boolean runOcclusionTest = occlusionCulling
 				&& (renderPass == EDhApiTerrainRenderPass.OPAQUE);
+			if (!Config.Client.Advanced.Graphics.Experimental.occlusionCulling.get())
+			{
+				BlazeOcclusionCuller.INSTANCE.releaseSlots();
+			}
+
 			if (runOcclusionTest)
 			{
 				profiler.popPush("occlusion culling");
+				BlazeRegionVertexAllocator.INSTANCE.packRegions();
 				BlazeOcclusionCuller.INSTANCE.prepareFrame(bufferContainers);
 			}
 			#else

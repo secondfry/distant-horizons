@@ -42,6 +42,8 @@ import com.mojang.blaze3d.pipeline.RenderPipeline;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.Map;
 import java.util.Optional;
 
 public class RenderPipelineBuilderWrapper
@@ -193,12 +195,10 @@ public class RenderPipelineBuilderWrapper
 	}
 
 	#if MC_VER >= MC_26_2_0
-	private final ArrayList<String> texelBufferNames = new ArrayList<>();
-	private final ArrayList<GpuFormat> texelBufferFormats = new ArrayList<>();
+	private final LinkedHashMap<String, GpuFormat> texelBufferFormatByName = new LinkedHashMap<>();
 	public RenderPipelineBuilderWrapper withTexelBuffer(String name, GpuFormat format)
 	{
-		this.texelBufferNames.add(name);
-		this.texelBufferFormats.add(format);
+		this.texelBufferFormatByName.put(name, format);
 		return this;
 	}
 	#endif
@@ -443,9 +443,9 @@ public class RenderPipelineBuilderWrapper
 			}
 
 			#if MC_VER >= MC_26_2_0
-			for (int i = 0; i < this.texelBufferNames.size(); i++)
+			for (Map.Entry<String, GpuFormat> texelBuffer : this.texelBufferFormatByName.entrySet())
 			{
-				bindGroupBuilder.withUniform(this.texelBufferNames.get(i), UniformType.TEXEL_BUFFER, this.texelBufferFormats.get(i));
+				bindGroupBuilder.withUniform(texelBuffer.getKey(), UniformType.TEXEL_BUFFER, texelBuffer.getValue());
 			}
 			#endif
 

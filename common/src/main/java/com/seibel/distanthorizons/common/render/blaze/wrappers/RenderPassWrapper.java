@@ -58,6 +58,7 @@ import com.mojang.blaze3d.pipeline.RenderPipeline;
 #elif MC_VER <= MC_26_2_0
 import com.mojang.blaze3d.IndexType;
 import com.mojang.blaze3d.systems.RenderPassDescriptor;
+import com.mojang.blaze3d.textures.GpuTextureView;
 #else
 #endif
 
@@ -140,7 +141,8 @@ public class RenderPassWrapper implements AutoCloseable
 		{
 			descriptor.withColorAttachment(colorTexture.getTextureView());
 		}
-		descriptor.withRenderArea(new RenderPass.RenderArea(0, 0, colorTextures[0].getTextureView().getWidth(0), colorTextures[0].getTextureView().getHeight(0)));
+		GpuTextureView firstColorView = colorTextures[0].getTextureView();
+		descriptor.withRenderArea(new RenderPass.RenderArea(0, 0, firstColorView.getWidth(0), firstColorView.getHeight(0)));
 		this.renderPass = COMMAND_ENCODER.createRenderPass(descriptor);
 		#else
 		RenderPassDescriptor.Builder descriptorBuilder = RenderPassDescriptor.builder(nameGetterFunc);

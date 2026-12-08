@@ -22,6 +22,7 @@ import com.seibel.distanthorizons.core.render.renderer.AbstractOcclusionCuller;
 import com.seibel.distanthorizons.core.util.math.DhVec3d;
 import com.seibel.distanthorizons.core.util.math.DhVec3f;
 import com.seibel.distanthorizons.core.wrapperInterfaces.minecraft.IMinecraftRenderWrapper;
+import com.seibel.distanthorizons.coreapi.util.MathUtil;
 import org.lwjgl.opengl.GL11;
 import org.lwjgl.opengl.GL13;
 import org.lwjgl.opengl.GL15;
@@ -45,6 +46,8 @@ public class GlOcclusionCuller extends AbstractOcclusionCuller
 
 	/** above the units MC's state manager tracks */
 	private static final int FIRST_TEXTURE_UNIT = 12;
+	private static final int PREVIOUS_COMMANDS_TEXTURE_UNIT = FIRST_TEXTURE_UNIT + 1;
+	private static final int FIRST_DEPTH_LEVEL_TEXTURE_UNIT = FIRST_TEXTURE_UNIT + 2;
 
 
 	private boolean init = false;
@@ -137,10 +140,10 @@ public class GlOcclusionCuller extends AbstractOcclusionCuller
 		this.uDepthIsZeroToPositiveOne = this.visibilityProgram.getUniformLocation("uDepthIsZeroToPositiveOne");
 
 		this.visibilityProgram.setUniform(this.visibilityProgram.getUniformLocation("uGroupTable"), FIRST_TEXTURE_UNIT);
-		this.visibilityProgram.setUniform(this.visibilityProgram.getUniformLocation("uPreviousVisibleCommands"), FIRST_TEXTURE_UNIT + 1);
+		this.visibilityProgram.setUniform(this.visibilityProgram.getUniformLocation("uPreviousVisibleCommands"), PREVIOUS_COMMANDS_TEXTURE_UNIT);
 		for (int level = 0; level < MAX_DEPTH_LEVEL_COUNT; level++)
 		{
-			this.visibilityProgram.setUniform(this.visibilityProgram.getUniformLocation("uDepthLevel" + level), FIRST_TEXTURE_UNIT + 2 + level);
+			this.visibilityProgram.setUniform(this.visibilityProgram.getUniformLocation("uDepthLevel" + level), FIRST_DEPTH_LEVEL_TEXTURE_UNIT + level);
 		}
 
 		this.emptyVao = GlAbstractVertexAttribute.create();
@@ -200,7 +203,7 @@ public class GlOcclusionCuller extends AbstractOcclusionCuller
 
 			long commandBufferSize = (long) this.commandRowCount * COMMAND_TEXTURE_WIDTH * Integer.BYTES;
 			this.visibleCommandTexture = resizeCommandTexture(this.visibleCommandTexture, this.commandRowCount);
-			for (int i = 0; i < 2; i++)
+			for (int i = 0; i < this.visibleCommandBuffers.length; i++)
 			{
 				this.visibleCommandBuffers[i] = resizeBuffer(this.visibleCommandBuffers[i], commandBufferSize);
 			}
@@ -210,6 +213,37 @@ public class GlOcclusionCuller extends AbstractOcclusionCuller
 		}
 
 		// the slots it would count are gone
+		if (this.visibleQuadCountFence != 0)
+		{
+			LWJGL.glDeleteSync(this.visibleQuadCountFence);
+			this.visibleQuadCountFence = 0;
+		}
+	}
+
+	@Override
+	protected void closeGpuSlots()
+	{
+		GLMC.glDeleteBuffers(this.groupTableBuffer);
+		this.groupTableBuffer = 0;
+
+		this.visibleCommandTexture.destroy();
+		this.visibleCommandTexture = null;
+		for (int i = 0; i < this.visibleCommandBuffers.length; i++)
+		{
+			GLMC.glDeleteBuffers(this.visibleCommandBuffers[i]);
+			this.visibleCommandBuffers[i] = 0;
+		}
+
+		this.newlyVisibleCommandTexture.destroy();
+		this.newlyVisibleCommandTexture = null;
+		GLMC.glDeleteBuffers(this.newlyVisibleCommandBuffer);
+		this.newlyVisibleCommandBuffer = 0;
+
+		if (this.visibleQuadCountReadBuffer != 0)
+		{
+			GLMC.glDeleteBuffers(this.visibleQuadCountReadBuffer);
+			this.visibleQuadCountReadBuffer = 0;
+		}
 		if (this.visibleQuadCountFence != 0)
 		{
 			LWJGL.glDeleteSync(this.visibleQuadCountFence);
@@ -318,7 +352,7 @@ public class GlOcclusionCuller extends AbstractOcclusionCuller
 		// the read finishes on a later frame
 		if (this.visibleQuadCountFence != 0)
 		{
-			int fenceStatus = LWJGL.glClientWaitSync(this.visibleQuadCountFence, 0, 0);
+			int fenceStatus = LWJGL.glClientWaitSync(this.visibleQuadCountFence, /*flags*/ 0, /*timeoutInNs*/ 0);
 			if (fenceStatus != GL32.GL_ALREADY_SIGNALED
 				&& fenceStatus != GL32.GL_CONDITION_SATISFIED)
 			{
@@ -389,13 +423,13 @@ public class GlOcclusionCuller extends AbstractOcclusionCuller
 			LWJGL.glActiveTexture(GL13.GL_TEXTURE0 + FIRST_TEXTURE_UNIT);
 			LWJGL.glBindTexture(GL31.GL_TEXTURE_BUFFER, this.groupTableTexture);
 			LWJGL.glTexBuffer(GL31.GL_TEXTURE_BUFFER, GL30.GL_RGBA32I, this.groupTableBuffer);
-			LWJGL.glActiveTexture(GL13.GL_TEXTURE0 + FIRST_TEXTURE_UNIT + 1);
+			LWJGL.glActiveTexture(GL13.GL_TEXTURE0 + PREVIOUS_COMMANDS_TEXTURE_UNIT);
 			LWJGL.glBindTexture(GL31.GL_TEXTURE_BUFFER, this.previousVisibleCommandsTexture);
 			LWJGL.glTexBuffer(GL31.GL_TEXTURE_BUFFER, GL30.GL_R32UI, this.visibleCommandBuffers[previousIndex]);
 			for (int level = 0; level < MAX_DEPTH_LEVEL_COUNT; level++)
 			{
 				// unused levels still need a texture
-				LWJGL.glActiveTexture(GL13.GL_TEXTURE0 + FIRST_TEXTURE_UNIT + 2 + level);
+				LWJGL.glActiveTexture(GL13.GL_TEXTURE0 + FIRST_DEPTH_LEVEL_TEXTURE_UNIT + level);
 				LWJGL.glBindTexture(GL11.GL_TEXTURE_2D, this.depthLevelTextureIds[Math.min(level, this.depthLevelCount - 1)]);
 			}
 
@@ -407,7 +441,7 @@ public class GlOcclusionCuller extends AbstractOcclusionCuller
 			LWJGL.glPixelStorei(GL11.GL_PACK_ALIGNMENT, 4);
 			LWJGL.glPixelStorei(GL11.GL_PACK_ROW_LENGTH, 0);
 
-			int usedRowCount = (this.usedSlotCount * SLOT_COMMAND_INTS + COMMAND_TEXTURE_WIDTH - 1) / COMMAND_TEXTURE_WIDTH;
+			int usedRowCount = MathUtil.ceilDiv(this.usedSlotCount * SLOT_COMMAND_INTS, COMMAND_TEXTURE_WIDTH);
 			this.readCommands(GL30.GL_COLOR_ATTACHMENT0, this.visibleCommandBuffers[nextIndex], usedRowCount);
 			this.readCommands(GL30.GL_COLOR_ATTACHMENT1, this.newlyVisibleCommandBuffer, usedRowCount);
 
