@@ -354,12 +354,17 @@ public class RenderPipelineBuilderWrapper
 				);
 			}
 			#else
-			this.blazePipelineBuilder.withColorTargetState(
-				new ColorTargetState(
-					Optional.ofNullable(this.blendFunction),
-					15 /* writeMask */ // TODO what does this "15" represent? James just copied it from MC's internal method 
-				)
-			);
+			// the formats come from the render pass
+			int colorTargetCount = Math.max(this.colorTargetFormats.size(), 1);
+			for (int i = 0; i < colorTargetCount; i++)
+			{
+				this.blazePipelineBuilder.withColorTargetState(i,
+					new ColorTargetState(
+						Optional.ofNullable(this.blendFunction),
+						this.writeColor ? ColorTargetState.WRITE_ALL : ColorTargetState.WRITE_NONE
+					)
+				);
+			}
 			#endif
 			
 			#endif

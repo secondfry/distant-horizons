@@ -14,7 +14,7 @@ import com.mojang.blaze3d.systems.CommandEncoder;
 import com.mojang.blaze3d.systems.DeviceFeatures;
 import com.mojang.blaze3d.systems.GpuDevice;
 import com.mojang.blaze3d.systems.RenderSystem;
-#else
+#elif MC_VER <= MC_26_3_0
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.GpuFormat;
 import com.mojang.renderpearl.api.buffers.GpuBuffer;
@@ -23,6 +23,16 @@ import com.mojang.renderpearl.api.commands.CommandEncoder;
 import com.mojang.renderpearl.api.device.DeviceFeatures;
 import com.mojang.renderpearl.api.device.GpuDevice;
 import com.mojang.renderpearl.api.pipeline.RenderPipeline;
+#else
+import com.mojang.blaze3d.pipeline.RenderPipeline;
+import com.mojang.blaze3d.systems.RenderSystem;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.buffers.GpuBuffer;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.commands.CommandEncoder;
+import com.mojang.renderpearl.api.commands.GpuFence;
+import com.mojang.renderpearl.api.device.DeviceFeatures;
+import com.mojang.renderpearl.api.device.GpuDevice;
 #endif
 import com.seibel.distanthorizons.common.render.blaze.util.BlazePostProcessUtil;
 import com.seibel.distanthorizons.common.render.blaze.wrappers.RenderPassWrapper;
@@ -64,6 +74,11 @@ public class BlazeOcclusionCuller extends AbstractOcclusionCuller
 	private GpuBuffer newlyVisibleCommandBuffer = null;
 	private GpuBuffer visibleQuadCountReadBuffer = null;
 	private boolean visibleQuadCountReadPending = false;
+	#if MC_VER > MC_26_3_0
+	/** copies have no callback, this says when the read is done */
+	private GpuFence visibleQuadCountFence = null;
+	private int[] visibleQuadCountSlots;
+	#endif
 	
 	/** level 0 is DH's depth */
 	private final BlazeTextureWrapper[] depthLevelTextures = new BlazeTextureWrapper[MAX_DEPTH_LEVEL_COUNT];
@@ -162,6 +177,25 @@ public class BlazeOcclusionCuller extends AbstractOcclusionCuller
 		}
 	}
 	
+	/** remade at the new size when F3 next asks */
+	private void closeVisibleQuadCountRead()
+	{
+		if (this.visibleQuadCountReadBuffer != null)
+		{
+			this.visibleQuadCountReadBuffer.close();
+			this.visibleQuadCountReadBuffer = null;
+		}
+		this.visibleQuadCountReadPending = false;
+
+		#if MC_VER > MC_26_3_0
+		if (this.visibleQuadCountFence != null)
+		{
+			this.visibleQuadCountFence.close();
+			this.visibleQuadCountFence = null;
+		}
+		#endif
+	}
+
 	@Override
 	protected void createGpuSlots(int slotCapacity)
 	{
@@ -196,13 +230,7 @@ public class BlazeOcclusionCuller extends AbstractOcclusionCuller
 			| GpuBuffer.USAGE_COPY_DST;
 		this.newlyVisibleCommandBuffer = GPU_DEVICE.createBuffer(() -> "distantHorizons:OcclusionNewlyVisibleCommands", newlyVisibleCommandUsage, commandBufferSize);
 		
-		// remade at the new size when F3 next asks
-		if (this.visibleQuadCountReadBuffer != null)
-		{
-			this.visibleQuadCountReadBuffer.close();
-			this.visibleQuadCountReadBuffer = null;
-		}
-		this.visibleQuadCountReadPending = false;
+		this.closeVisibleQuadCountRead();
 	}
 	
 	@Override
@@ -222,12 +250,7 @@ public class BlazeOcclusionCuller extends AbstractOcclusionCuller
 		this.newlyVisibleCommandBuffer.close();
 		this.newlyVisibleCommandBuffer = null;
 
-		if (this.visibleQuadCountReadBuffer != null)
-		{
-			this.visibleQuadCountReadBuffer.close();
-			this.visibleQuadCountReadBuffer = null;
-		}
-		this.visibleQuadCountReadPending = false;
+		this.closeVisibleQuadCountRead();
 	}
 
 	//endregion
@@ -313,6 +336,22 @@ public class BlazeOcclusionCuller extends AbstractOcclusionCuller
 	/** only while F3 shows the count */
 	private void tryReadVisibleQuadCount(int usedRowCount)
 	{
+		#if MC_VER > MC_26_3_0
+		// the read finishes on a later frame
+		if (this.visibleQuadCountReadPending
+			&& this.visibleQuadCountFence.awaitCompletion(/*timeout*/ 0))
+		{
+			this.visibleQuadCountFence.close();
+			this.visibleQuadCountFence = null;
+			try (GpuBufferSlice.MappedView mappedView = this.visibleQuadCountReadBuffer.map(true, false))
+			{
+				IntBuffer commands = mappedView.data().order(ByteOrder.nativeOrder()).asIntBuffer();
+				RenderBufferHandler.occlusionVisibleQuadCount = countVisibleQuads(commands, this.visibleQuadCountSlots);
+			}
+			this.visibleQuadCountReadPending = false;
+		}
+		#endif
+
 		if (!RenderBufferHandler.occlusionVisibleQuadCountRequested
 			|| this.visibleQuadCountReadPending)
 		{
@@ -331,6 +370,7 @@ public class BlazeOcclusionCuller extends AbstractOcclusionCuller
 		
 		GpuBuffer readBuffer = this.visibleQuadCountReadBuffer;
 		int[] drawnSlots = this.drawnSlots.toIntArray();
+		#if MC_VER <= MC_26_3_0
 		COMMAND_ENCODER.copyTextureToBuffer(this.visibleCommandTexture.getTexture(), readBuffer, /*offset*/ 0, () ->
 		{
 			// closed if the slots grew in the meantime
@@ -346,6 +386,11 @@ public class BlazeOcclusionCuller extends AbstractOcclusionCuller
 			}
 			this.visibleQuadCountReadPending = false;
 		}, /*mipLevel*/ 0, 0, 0, COMMAND_TEXTURE_WIDTH, usedRowCount);
+		#else
+		COMMAND_ENCODER.copyTextureToBuffer(this.visibleCommandTexture.getTexture(), readBuffer, /*offset*/ 0, /*mipLevel*/ 0, 0, 0, COMMAND_TEXTURE_WIDTH, usedRowCount);
+		this.visibleQuadCountFence = COMMAND_ENCODER.createFence();
+		this.visibleQuadCountSlots = drawnSlots;
+		#endif
 	}
 	
 	/** call after the opaque terrain is drawn */
@@ -386,12 +431,21 @@ public class BlazeOcclusionCuller extends AbstractOcclusionCuller
 		}
 		
 		int usedRowCount = MathUtil.ceilDiv(this.usedSlotCount * SLOT_COMMAND_INTS, COMMAND_TEXTURE_WIDTH);
+		#if MC_VER <= MC_26_3_0
 		COMMAND_ENCODER.copyTextureToBuffer(
 			this.visibleCommandTexture.getTexture(), this.visibleCommandBuffers[nextIndex], /*offset*/ 0, () -> { },
 			/*mipLevel*/ 0, 0, 0, COMMAND_TEXTURE_WIDTH, usedRowCount);
 		COMMAND_ENCODER.copyTextureToBuffer(
 			this.newlyVisibleCommandTexture.getTexture(), this.newlyVisibleCommandBuffer, /*offset*/ 0, () -> { },
 			/*mipLevel*/ 0, 0, 0, COMMAND_TEXTURE_WIDTH, usedRowCount);
+		#else
+		COMMAND_ENCODER.copyTextureToBuffer(
+			this.visibleCommandTexture.getTexture(), this.visibleCommandBuffers[nextIndex], /*offset*/ 0,
+			/*mipLevel*/ 0, 0, 0, COMMAND_TEXTURE_WIDTH, usedRowCount);
+		COMMAND_ENCODER.copyTextureToBuffer(
+			this.newlyVisibleCommandTexture.getTexture(), this.newlyVisibleCommandBuffer, /*offset*/ 0,
+			/*mipLevel*/ 0, 0, 0, COMMAND_TEXTURE_WIDTH, usedRowCount);
+		#endif
 		
 		this.tryReadVisibleQuadCount(usedRowCount);
 	}

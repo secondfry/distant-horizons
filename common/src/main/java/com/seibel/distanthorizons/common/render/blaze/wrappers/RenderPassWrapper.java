@@ -4,7 +4,6 @@ package com.seibel.distanthorizons.common.render.blaze.wrappers;
 public class RenderPassWrapper {}
 #else
 
-import com.mojang.renderpearl.api.GpuFormat;
 import com.seibel.distanthorizons.common.render.blaze.util.BlazeDhVertexFormatUtil;
 import com.seibel.distanthorizons.common.render.blaze.wrappers.texture.IDhBlazeTexture;
 import com.seibel.distanthorizons.common.render.blaze.wrappers.uniform.BlazeUniformBufferWrapper;
@@ -42,6 +41,9 @@ import com.mojang.renderpearl.api.commands.RenderPass;
 import com.mojang.blaze3d.systems.RenderSystem;
 import com.mojang.renderpearl.api.pipeline.IndexType;
 import com.mojang.renderpearl.api.pipeline.CompiledRenderPipeline;
+import com.mojang.renderpearl.api.GpuFormat;
+import com.mojang.renderpearl.api.buffers.GpuBufferSlice;
+import com.mojang.renderpearl.api.commands.RenderPassDescriptor;
 import com.mojang.renderpearl.api.pipeline.RenderPassLayout;
 import net.minecraft.client.renderer.RenderPassLayouts;
 #endif
@@ -135,6 +137,8 @@ public class RenderPassWrapper implements AutoCloseable
 		final Supplier<String> nameGetterFunc,
 		final IDhBlazeTexture[] colorTextures)
 	{
+		this.ownsRenderPass = true;
+
 		#if MC_VER <= MC_26_2_0
 		RenderPassDescriptor descriptor = RenderPassDescriptor.create(nameGetterFunc);
 		for (IDhBlazeTexture colorTexture : colorTextures)
@@ -144,11 +148,21 @@ public class RenderPassWrapper implements AutoCloseable
 		GpuTextureView firstColorView = colorTextures[0].getTextureView();
 		descriptor.withRenderArea(new RenderPass.RenderArea(0, 0, firstColorView.getWidth(0), firstColorView.getHeight(0)));
 		this.renderPass = COMMAND_ENCODER.createRenderPass(descriptor);
-		#else
+		#elif MC_VER <= MC_26_3_0
 		RenderPassDescriptor.Builder descriptorBuilder = RenderPassDescriptor.builder(nameGetterFunc);
 		for (IDhBlazeTexture colorTexture : colorTextures)
 		{
 			descriptorBuilder.withColorAttachment(colorTexture.getTextureView());
+		}
+		this.renderPass = COMMAND_ENCODER.createRenderPass(descriptorBuilder.build());
+		#else
+		// the color textures share one format
+		GpuFormat colorFormat = colorTextures[0].getTextureView().texture().getFormat();
+		RenderPassLayout layout = RenderPassLayout.simple("Color Only", colorFormat, colorTextures.length);
+		RenderPassDescriptor.Builder descriptorBuilder = RenderPassDescriptor.builder(nameGetterFunc, layout);
+		for (IDhBlazeTexture colorTexture : colorTextures)
+		{
+			descriptorBuilder.withAttachment(colorTexture.getTextureView());
 		}
 		this.renderPass = COMMAND_ENCODER.createRenderPass(descriptorBuilder.build());
 		#endif
