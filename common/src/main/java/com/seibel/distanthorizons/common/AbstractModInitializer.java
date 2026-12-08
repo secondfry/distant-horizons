@@ -614,7 +614,10 @@ public abstract class AbstractModInitializer
 		// graphics/rendering
 		#if MC_VER <= MC_1_12_2
 		Config.Client.Advanced.Graphics.Experimental.renderingEngine.setMcVersionOverrideValue(EDhApiRenderingEngine.OPEN_GL);
-		Config.Common.WorldGenerator.chunkGeneratorMode.setMcVersionOverrideValue(EDhApiDistantGeneratorMode.INTERNAL_SERVER);
+		if (!Config.Common.WorldGenerator.supportsChunkMode(Config.Common.WorldGenerator.chunkGeneratorMode.getTrueValue()))
+		{
+			Config.Common.WorldGenerator.chunkGeneratorMode.set(EDhApiDistantGeneratorMode.PRE_EXISTING_ONLY);
+		}
 		
 		// Disabled since it prevents the JVM from exiting in 1.7.10
 		Config.Client.Advanced.Debugging.OpenGl.overrideVanillaGLLogger.setMcVersionOverrideValue(false);
