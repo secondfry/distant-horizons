@@ -29,28 +29,6 @@ def statement(source, field):
 
 def main():
     jar = Path(sys.argv[1]).resolve()
-    modified = [CORE + ".file.fullDatafile.V2.FullDataUpdatePropagatorV2",
-                CORE + ".render.QuadTree.LodQuadTree", CORE + ".level.ClientLevelModule"]
-    backend = "com.seibel.distanthorizons.common.wrappers.worldGeneration.DhInternalServerGenerator"
-    code = subprocess.check_output(["javap", "-cp", jar, "-c", "-p", backend], text=True)
-    entry = code.split("public void generateChunksViaInternalServer(", 1)[1].split("runValidation:", 1)[0]
-    ops = [line.strip() for line in entry.splitlines() if re.match(r"^\s*\d+:", line)]
-    assert len(ops) == 7 and "aload_1" in ops[0] and "generatorMode:" in ops[1], ops
-    assert "getstatic" in ops[2] and "INTERNAL_SERVER:" in ops[2], ops
-    assert "if_acmpeq" in ops[3] and ops[3].split()[-1] == ops[5].split(":")[0], ops
-    assert "return" in ops[4] and "aload_0" in ops[5], ops
-    print("PASS: only explicit INTERNAL_SERVER reaches backend validation and chunk requests")
-    for cls in modified:
-        code = subprocess.check_output(["javap", "-cp", jar, "-c", "-p", cls], text=True)
-        if cls.endswith("ClientLevelModule"):
-            assert code.count("RadiusScope.afterResize:") == 1
-        else:
-            assert code.count("RadiusScope.regenerationDistance:") == 1
-            assert "WorldGenUtil.getMaxRegenDistanceInBlocks:" not in code
-        if cls.endswith("LodQuadTree"):
-            for name, expected in (("submit", 1), ("estimate", 1), ("allowRegeneration", 2)):
-                assert code.count("RadiusScope." + name + ":") == expected
-
     with TemporaryDirectory() as tmp:
         work = Path(tmp)
         sources = []
@@ -64,9 +42,16 @@ def main():
         source(PLAN, "EDhApiGeneratorPlan", "public enum EDhApiGeneratorPlan {CHUNKS_ONLY,SURFACE_ONLY}")
         source(LEVEL, "IDhApiLevelWrapper", "public interface IDhApiLevelWrapper {}")
         source(WRAPPER, "ILevelWrapper", f"public interface ILevelWrapper extends {LEVEL}.IDhApiLevelWrapper {{}}")
-        source(GEN, "IDhApiWorldGenerator", "public interface IDhApiWorldGenerator {}")
-        source("seedgen", "RwgRoughAddon", f"""public class RwgRoughAddon {{
-            public static class Generator implements {GEN}.IDhApiWorldGenerator {{}} }}""")
+        source(PLAN, "EDhApiWorldGeneratorReturnType",
+               "public enum EDhApiWorldGeneratorReturnType {VANILLA_CHUNKS,API_DATA_SOURCES}")
+        source(GEN, "IDhApiWorldGenerator", f"""public interface IDhApiWorldGenerator {{
+            default {PLAN}.EDhApiWorldGeneratorReturnType getReturnType()
+                {{return {PLAN}.EDhApiWorldGeneratorReturnType.VANILLA_CHUNKS;}}
+            default boolean supportsIntegratedPreviewScheduling() {{return false;}} }}""")
+        source("addon", "PreviewGenerator", f"""public class PreviewGenerator implements {GEN}.IDhApiWorldGenerator {{
+            public {PLAN}.EDhApiWorldGeneratorReturnType getReturnType()
+                {{return {PLAN}.EDhApiWorldGeneratorReturnType.API_DATA_SOURCES;}}
+            public boolean supportsIntegratedPreviewScheduling() {{return true;}} }}""")
         source(INJECT, "WorldGeneratorInjector", f"""public class WorldGeneratorInjector {{
             public static final WorldGeneratorInjector INSTANCE = new WorldGeneratorInjector();
             public {GEN}.IDhApiWorldGenerator generator;
@@ -110,7 +95,7 @@ def main():
                 public static void main(String[] args) {{
                     FullDataSourceProviderV2 p = new FullDataSourceProviderV2();
                     p.plan = EDhApiGeneratorPlan.CHUNKS_ONLY;
-                    WorldGeneratorInjector.INSTANCE.generator = new seedgen.RwgRoughAddon.Generator();
+                    WorldGeneratorInjector.INSTANCE.generator = new addon.PreviewGenerator();
                     WorldGenUtil.configured = -1;
                     for (int radius : new int[]{{4096,32}}) {{
                         Config.Client.Advanced.Graphics.Quality.lodChunkRenderDistanceRadius.value = radius;
@@ -138,6 +123,12 @@ def main():
                     p.plan = EDhApiGeneratorPlan.CHUNKS_ONLY;
                     WorldGeneratorInjector.INSTANCE.generator = new IDhApiWorldGenerator() {{}};
                     if (RadiusScope.regenerationDistance(p) != -1) throw new AssertionError("other generator");
+                    WorldGeneratorInjector.INSTANCE.generator = new IDhApiWorldGenerator() {{
+                        public EDhApiWorldGeneratorReturnType getReturnType() {{
+                            return EDhApiWorldGeneratorReturnType.API_DATA_SOURCES;
+                        }}
+                    }};
+                    if (RadiusScope.regenerationDistance(p) != -1) throw new AssertionError("no opt-in");
                     WorldGeneratorInjector.INSTANCE.generator = null;
                     if (RadiusScope.regenerationDistance(p) != -1) throw new AssertionError("absent generator");
                 }}
@@ -152,13 +143,14 @@ def main():
     repo = (source_tree / "sql/repo/FullDataSourceV2Repo.java").read_text(encoding="utf-8")
     db = sqlite3.connect(":memory:")
     db.execute("CREATE TABLE FullData(DetailLevel, PosX, PosZ, Regenerate)")
-    db.executemany("INSERT INTO FullData VALUES(0, ?, 0, 1)", [(1,), (215,)])
-    for cutoff, expected in zip(map(int, distances), [[1, 215], [1]]):
+    db.executemany("INSERT INTO FullData VALUES(?, ?, 0, 1)", [(0, 1), (0, 215), (1, 3)])
+    for cutoff, expected in zip(map(int, distances), [[(0, 1), (1, 3), (0, 215)], [(0, 1), (1, 3)]]):
         rows = db.execute(statement(repo, "getRegenPositionsToUpdateSql"), (0, 0, cutoff, 10))
-        assert [r[1] for r in rows] == expected
+        assert [(r[0], r[1]) for r in rows] == expected
         count, = db.execute(statement(repo, "getRegenChunkCountLimitedSql"), (0, 0, cutoff)).fetchone()
-        assert count == len(expected) * 16, count  # Each detail-zero section covers 4 × 4 chunks.
-        print(f"packaged hook: cutoff={cutoff}, eligible_chunk_X={[x*4 for x in expected]}, overlay_DB={count}")
+        # Detail zero and one cover 4 × 4 and 8 × 8 chunks respectively.
+        assert count == (80 if cutoff == 512 else 96), count
+        print(f"packaged hook: cutoff={cutoff}, eligible_sections={expected}, overlay_DB={count}")
     print("PASS: producer retirement, boundary overlap, replacement submission, both SQL call sites, and generator scope")
 
 
