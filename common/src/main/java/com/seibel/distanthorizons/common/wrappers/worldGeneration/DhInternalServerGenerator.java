@@ -1,5 +1,6 @@
 package com.seibel.distanthorizons.common.wrappers.worldGeneration;
 
+import com.seibel.distanthorizons.api.enums.worldGeneration.EDhApiDistantGeneratorMode;
 import com.seibel.distanthorizons.api.DhApi;
 import com.seibel.distanthorizons.common.util.threading.ServerThreadTaskHandler;
 import com.seibel.distanthorizons.common.wrappers.McObjectConverter;
@@ -279,6 +280,12 @@ public class DhInternalServerGenerator
 	
 	public void generateChunksViaInternalServer(ChunkGenEvent genEvent)
 	{
+		#if MC_VER <= MC_1_12_2
+		if (genEvent.generatorMode != EDhApiDistantGeneratorMode.INTERNAL_SERVER)
+		{
+			return;
+		}
+		#endif
 		this.runValidation();
 		
 		ArrayList<CompletableFuture<ChunkWrapper>> getChunkFutureList = new ArrayList<>();
