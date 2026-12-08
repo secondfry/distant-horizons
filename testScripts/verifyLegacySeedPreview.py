@@ -157,7 +157,7 @@ def main():
         rows = db.execute(statement(repo, "getRegenPositionsToUpdateSql"), (0, 0, cutoff, 10))
         assert [r[1] for r in rows] == expected
         count, = db.execute(statement(repo, "getRegenChunkCountLimitedSql"), (0, 0, cutoff)).fetchone()
-        assert count == len(expected) * 64
+        assert count == len(expected) * 16, count  # Each detail-zero section covers 4 × 4 chunks.
         print(f"packaged hook: cutoff={cutoff}, eligible_chunk_X={[x*4 for x in expected]}, overlay_DB={count}")
     print("PASS: producer retirement, boundary overlap, replacement submission, both SQL call sites, and generator scope")
 
